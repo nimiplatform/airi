@@ -9,6 +9,7 @@ import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { nimiChatSpaceKey } from '../../libs/nimi-chat-space'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useSyncPreferencesStore } from '../sync-preferences'
@@ -87,7 +88,7 @@ const syncedContexts: Array<{
   container: HTMLDivElement
 }> = []
 
-function createSyncedContext(namespace: string, leadership: LeadershipMode) {
+function createSyncedContext(namespace: string, leadership: LeadershipMode, chatSpace?: string) {
   const pinia = createPinia()
   const runtime = createSyncedPiniaPlugin({
     callTimeout: 1000,
@@ -110,6 +111,8 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     useAiriCardStore()
     return () => h('div')
   } }))
+  if (chatSpace)
+    app.provide(nimiChatSpaceKey, chatSpace)
   app.use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
   const container = document.createElement('div')
   document.body.append(container)
@@ -130,6 +133,20 @@ afterEach(() => {
 })
 
 describe('chat session synchronization', () => {
+  it('loads a separate local index for each Nimi space and keeps AIRI cloud sync offline', async () => {
+    for (const space of [crypto.randomUUID(), crypto.randomUUID()]) {
+      const context = createSyncedContext(`airi:stage:pinia:${space}`, 'leader-only', space)
+      await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
+      const auth = useAuthStore(context.pinia)
+      const chat = useChatSessionStore(context.pinia)
+      await chat.initialize()
+      expect(auth.isAuthenticated).toBe(false)
+      expect(chat.index?.userId).toBe(`nimi:${space}`)
+      expect(chatSessionsRepo.getIndex).toHaveBeenCalledWith(`nimi:${space}`)
+    }
+    expect(chatSyncMocks.clients).toHaveLength(0)
+  })
+
   it('recovers one persistent external session through the leader without changing local selection', async () => {
     const namespace = `chat-binding:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')

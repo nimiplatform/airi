@@ -2,7 +2,7 @@ import en from '@proj-airi/i18n/locales/en'
 
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { createPinia, disposePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from 'vitest-browser-vue'
 import { page } from 'vitest/browser'
 import { createI18n } from 'vue-i18n'
@@ -25,6 +25,27 @@ describe('card editor turn limit', () => {
     cleanup()
     disposePinia(pinia)
     localStorage.clear()
+  })
+
+  it('offers a Nimi read-aloud preview without provider configuration when editing a character', async () => {
+    vi.stubGlobal('__AIRI_NIMI_DESKTOP__', true)
+    try {
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
+      })
+      await router.push('/settings/airi-card/new')
+      const screen = await render(CardEditor, {
+        props: { initialSection: 'modules' },
+        global: { plugins: [pinia, router, createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+      })
+      await expect.element(screen.getByRole('button', { name: 'Generate voice preview' })).toBeDisabled()
+      await expect.element(screen.getByText('Text to read aloud')).toBeVisible()
+      await expect.element(screen.getByText('Speech / Provider', { exact: true })).not.toBeInTheDocument()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('shows All for existing cards and saves a limit, zero, and All', async () => {

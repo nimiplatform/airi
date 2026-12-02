@@ -17,7 +17,7 @@ export { ConversationCompact } from './messages/conversation-compact'
 
 export { formatTimePrefix } from './messages/datetime-prefix'
 export { renderConversationPreview } from './messages/preview'
-export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationRound, ModelDecisionRecord, ProviderContinuation, SystemTurn, ToolExecution, ToolInvocation, Turn, UserTurn } from './messages/types'
+export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationRound, ModelDecisionRecord, NimiHistoryItem, ProviderContinuation, SystemTurn, ToolExecution, ToolInvocation, Turn, UserTurn } from './messages/types'
 export { createChatHooks } from './runtime/agent-hooks'
 export type {
   ChatAttachment,

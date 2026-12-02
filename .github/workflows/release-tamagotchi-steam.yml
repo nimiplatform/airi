@@ -34,6 +34,9 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'release' || github.repository != 'nimiplatform/airi' ||
+      !(startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'web-v') || startsWith(github.event.release.tag_name, 'storefront-v'))
     name: Build ${{ matrix.depot }} depot
     runs-on: ${{ matrix.os }}
     env:

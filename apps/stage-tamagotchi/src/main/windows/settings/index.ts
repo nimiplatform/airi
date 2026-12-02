@@ -2,7 +2,6 @@ import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 import type { GodotStageManager } from '../../services/airi/godot-stage'
 import type { IOTraceRecordingService } from '../../services/airi/io-trace-recording'
-import type { McpManager } from '../../services/airi/mcp-servers'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
 import type { DevtoolsWindowManager } from '../devtools'
@@ -21,6 +20,7 @@ import { electronOpenMainDevtools, electronSettingsNavigate } from '../../../sha
 import { SETTINGS_WINDOW_WIDTH } from '../../../shared/settings-window'
 import { showWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { settingsWindowQuery, trustNimiWindow } from '../../libs/electron/nimi-windows'
 import { createReusableWindow } from '../../libs/electron/window-manager'
 import { customTitleBarWindowConfig, protectPrivilegedWindowNavigation, toggleWindowShow } from '../shared'
 import { setupSettingsWindowInvokes } from './rpc/index.electron'
@@ -43,7 +43,6 @@ export function setupSettingsWindowReusableFunc(params: {
   onWindowCreated?: (window: BrowserWindow) => void
   serverChannel: ServerChannel
   godotStageManager: GodotStageManager
-  mcpManager: McpManager
   i18n: I18n
   globalShortcut: GlobalShortcutService
   spotlightWindow: SpotlightWindowManager
@@ -62,8 +61,10 @@ export function setupSettingsWindowReusableFunc(params: {
       icon,
       ...customTitleBarWindowConfig(),
       webPreferences: {
-        preload: getPreloadPath(),
-        sandbox: false,
+        preload: getPreloadPath('nimi'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
       },
     })
 
@@ -83,7 +84,6 @@ export function setupSettingsWindowReusableFunc(params: {
       getMainWindow: params.getMainWindow,
       serverChannel: params.serverChannel,
       godotStageManager: params.godotStageManager,
-      mcpManager: params.mcpManager,
       i18n: params.i18n,
       globalShortcut: params.globalShortcut,
       spotlightWindow: params.spotlightWindow,
@@ -93,8 +93,9 @@ export function setupSettingsWindowReusableFunc(params: {
     // its own devtools instead, so this handler is not in `setupSettingsWindowInvokes`.
     defineInvokeHandler(settingsContext, electronOpenMainDevtools, () => params.getMainWindow?.()?.webContents.openDevTools({ mode: 'detach' }))
 
+    trustNimiWindow(window)
     await load(window, withHashRoute(baseUrl(getRendererRoot()), currentRoute, {
-      query: { 'synced-leader': 'false' },
+      query: settingsWindowQuery,
     }))
 
     onWindowClosed(window, () => {

@@ -1,37 +1,30 @@
 <script setup lang="ts">
-import type { ArtistrySyncPayload } from '@proj-airi/stage-shared'
+import NimiConnection from '@proj-airi/stage-ui/components/nimi-connection.vue'
 
-import { defineInvokeHandler } from '@moeru/eventa'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
-import { artistrySyncConfig } from '@proj-airi/stage-shared'
 import { ToasterRoot } from '@proj-airi/stage-ui/components'
-import { updateModelAssetStatus, useInferencePreload } from '@proj-airi/stage-ui/composables'
+import { updateModelAssetStatus } from '@proj-airi/stage-ui/composables'
 import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
+import { nimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
 import { isSherpawModelBundled, setSherpawModelAssetHost } from '@proj-airi/stage-ui/libs/providers/providers/sherpaw/model-assets'
-import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useDevicePermissionsStore } from '@proj-airi/stage-ui/stores/device-permissions'
-import { usePluginHostInspectorStore } from '@proj-airi/stage-ui/stores/devtools/plugin-host-debug'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
 import { useModsServerChannelStore } from '@proj-airi/stage-ui/stores/mods/api/channel-server'
 import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/context-bridge'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
-import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { usePerfTracerBridgeStore } from '@proj-airi/stage-ui/stores/perf-tracer-bridge'
-import { listProvidersForPluginHost, shouldPublishPluginHostCapabilities } from '@proj-airi/stage-ui/stores/plugin-host-capabilities'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useTheme } from '@proj-airi/ui'
-import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { onMounted, onUnmounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -49,25 +42,6 @@ import {
   i18nSetLocale,
 } from '../shared/eventa'
 import { electronModelAssetCancel, electronModelAssetEnsure, electronModelAssetRemove, electronModelAssetRestore, electronModelAssetsClear, electronModelAssetsList, electronModelAssetStatusChanged } from '../shared/eventa/model-assets'
-import {
-  electronPluginUpdateCapability,
-  pluginProtocolListProviders,
-  pluginProtocolListProvidersEventName,
-} from '../shared/eventa/plugin/capabilities'
-import {
-  electronPluginCancelDirectoryImport,
-  electronPluginCommitDirectoryImport,
-  electronPluginInspect,
-  electronPluginList,
-  electronPluginLoad,
-  electronPluginLoadEnabled,
-  electronPluginPrepareDirectoryImport,
-  electronPluginSetAutoReload,
-  electronPluginSetEnabled,
-  electronPluginUnload,
-} from '../shared/eventa/plugin/host'
-import { electronPluginToolsChanged } from '../shared/eventa/plugin/tools'
-import { initializeElectronAuthCallbackBridge } from './bridges/electron-auth-callback'
 import { initializeIOTraceHubBridge } from './bridges/io-trace-hub'
 import { initializeStageThreeRuntimeTraceBridge } from './bridges/stage-three-runtime-trace'
 import { useDevicePermissions } from './composables/use-device-permissions'
@@ -75,12 +49,6 @@ import { useLanguage } from './composables/use-language'
 import { useFullscreenStore } from './stores/fullscreen'
 import { useServerChannelSettingsStore } from './stores/settings/server-channel'
 import { useStageWindowLifecycleStore } from './stores/stage-window-lifecycle'
-import {
-  useTamagotchiBuiltinToolsStore,
-  useTamagotchiHomeAssistantStore,
-  useTamagotchiMcpToolsStore,
-  useTamagotchiPluginToolsStore,
-} from './stores/tools'
 import { resolveInitialRendererRoutePath, resolveRendererWindowContext } from './window-context'
 
 const { isDark: dark } = useTheme()
@@ -123,10 +91,6 @@ const setLocale = useElectronEventaInvoke(i18nSetLocale)
 const windowContext = resolveRendererWindowContext()
 const initialRoutePath = resolveInitialRendererRoutePath(route.path)
 const chatStore = useChatStore()
-const builtinToolsStore = useTamagotchiBuiltinToolsStore()
-const homeAssistantStore = useTamagotchiHomeAssistantStore()
-const mcpToolsStore = useTamagotchiMcpToolsStore()
-const pluginToolsStore = useTamagotchiPluginToolsStore()
 const syncedPinia = usePiniaSynced()
 const isSpotlightWindow = initialRoutePath === '/spotlight'
 // The floating chat resizes from its own edges, which keep the edges beside the character in place.
@@ -141,89 +105,23 @@ const isSettingsWindow = !windowContext.fullscreenHost && (initialRoutePath === 
 // Every window sends its spans to the hub, so the IO tracer and the trace files have the spans of every window.
 const stopIOTraceHubBridge = initializeIOTraceHubBridge(context.value)
 
-async function refreshPluginRuntimeTools() {
-  try {
-    await pluginToolsStore.refresh()
-  }
-  catch (error) {
-    console.warn('[App] Failed to refresh plugin runtime tools:', error)
-  }
-}
-
-// Every renderer creates the runtime tool stores for synchronized state. Only
-// the main Stage renderer discovers tools and keeps executors.
-const stopLeadershipListener = syncedPinia.onLeadershipChange((isLeader) => {
-  if (!isLeader)
-    return
-
-  void builtinToolsStore.refresh().catch((error) => {
-    console.warn('[App] Failed to refresh built-in runtime tools:', error)
-  })
-  void mcpToolsStore.refresh().catch((error) => {
-    console.warn('[App] Failed to refresh MCP runtime tools:', error)
-  })
-  void homeAssistantStore.refresh().catch((error) => {
-    console.warn('[App] Failed to refresh Home Assistant tools:', error)
-  })
-  void refreshPluginRuntimeTools()
-})
-
 function createFullStageRuntime() {
-  const authStore = useAuthStore()
-  const onboardingStore = useOnboardingStore()
   const contextBridgeStore = useContextBridgeStore()
   const displayModelsStore = useDisplayModelsStore()
   const serverChannelSettingsStore = useServerChannelSettingsStore()
   const cardStore = useAiriCardStore()
   const serverChannelStore = useModsServerChannelStore()
   const characterOrchestratorStore = useCharacterOrchestratorStore()
-  const inferencePreload = useInferencePreload()
-  const pluginHostInspectorStore = usePluginHostInspectorStore()
   const stageWindowLifecycleStore = useStageWindowLifecycleStore()
   const settingsAudioDeviceStore = useSettingsAudioDevice()
-  const artistryStore = useArtistryStore()
   useConsciousnessStore()
   useHearingStore()
   useSpeechStore()
   useSettingsStageModel()
   useVisionStore()
 
-  let stopAuthenticatedSetup: (() => void) | undefined
-  let stopLoggedOutSetup: (() => void) | undefined
-
-  async function removeAuthenticationProviderConfiguration() {
-    if (!syncedPinia.isLeader())
-      return
-
-    await cardStore.configureForAuthentication(false)
-  }
-
-  function registerAuthenticatedSetup() {
-    stopAuthenticatedSetup ??= authStore.onAuthenticated(async () => {
-      if (!syncedPinia.isLeader())
-        return
-
-      await cardStore.configureForAuthentication(true)
-      await onboardingStore.closeAfterAuthentication()
-    })
-    stopLoggedOutSetup ??= authStore.onLogout(removeAuthenticationProviderConfiguration)
-  }
-
-  const { activeProvider, artistryGlobals, activeModel, defaultPromptPrefix, providerOptions } = storeToRefs(artistryStore)
   const getServerChannelConfig = useElectronEventaInvoke(electronGetServerChannelConfig)
-  const listPlugins = useElectronEventaInvoke(electronPluginList)
-  const preparePluginDirectoryImport = useElectronEventaInvoke(electronPluginPrepareDirectoryImport)
-  const commitPluginDirectoryImport = useElectronEventaInvoke(electronPluginCommitDirectoryImport)
-  const cancelPluginDirectoryImport = useElectronEventaInvoke(electronPluginCancelDirectoryImport)
-  const setPluginEnabled = useElectronEventaInvoke(electronPluginSetEnabled)
-  const setPluginAutoReload = useElectronEventaInvoke(electronPluginSetAutoReload)
-  const loadEnabledPlugins = useElectronEventaInvoke(electronPluginLoadEnabled)
-  const loadPlugin = useElectronEventaInvoke(electronPluginLoad)
-  const unloadPlugin = useElectronEventaInvoke(electronPluginUnload)
-  const inspectPluginHost = useElectronEventaInvoke(electronPluginInspect)
-  const reportPluginCapability = useElectronEventaInvoke(electronPluginUpdateCapability)
   const getGodotStageStatus = useElectronEventaInvoke(electronGodotStageGetStatus)
-  const syncArtistryConfig = useElectronEventaInvoke(artistrySyncConfig)
   const usesGodotStage = !!windowContext.fullscreenHost || initialRoutePath.startsWith('/settings')
   const isWidgetsWindow = initialRoutePath === '/widgets'
 
@@ -239,64 +137,9 @@ function createFullStageRuntime() {
 
   usePerfTracerBridgeStore()
   initializeStageThreeRuntimeTraceBridge()
-  // The main process returns the callback only to the renderer that started
-  // sign-in. Each login-capable window listens locally, while the synchronized
-  // auth action still executes once in the main Stage leader.
-  initializeElectronAuthCallbackBridge()
   void stageWindowLifecycleStore.initializeWindowLifecycleBridge()
 
   contextBridgeStore.setSparkNotifyHostRole(isWidgetsWindow ? 'client' : 'main')
-
-  // NOTICE: register plugin host bridge during setup to avoid race with pages using it in immediate watchers.
-  pluginHostInspectorStore.setBridge({
-    prepareDirectoryImport: () => preparePluginDirectoryImport(),
-    commitDirectoryImport: payload => commitPluginDirectoryImport(payload),
-    cancelDirectoryImport: payload => cancelPluginDirectoryImport(payload),
-    list: () => listPlugins(),
-    setEnabled: async (payload) => {
-      const result = await setPluginEnabled(payload)
-      await refreshPluginRuntimeTools()
-      return result
-    },
-    setAutoReload: payload => setPluginAutoReload(payload),
-    loadEnabled: async () => {
-      const result = await loadEnabledPlugins()
-      await refreshPluginRuntimeTools()
-      return result
-    },
-    load: async (payload) => {
-      const result = await loadPlugin(payload)
-      await refreshPluginRuntimeTools()
-      return result
-    },
-    unload: async (payload) => {
-      const result = await unloadPlugin(payload)
-      await refreshPluginRuntimeTools()
-      return result
-    },
-    inspect: () => inspectPluginHost(),
-  })
-
-  let lastSyncedArtistryConfig: ArtistrySyncPayload | undefined
-  watch([activeProvider, artistryGlobals, activeModel, defaultPromptPrefix, providerOptions], () => {
-    if (!activeProvider.value)
-      return
-
-    const config = JSON.parse(JSON.stringify({
-      provider: activeProvider.value,
-      globals: artistryGlobals.value,
-      model: activeModel.value,
-      promptPrefix: defaultPromptPrefix.value,
-      options: providerOptions.value,
-    })) as ArtistrySyncPayload
-    if (isEqual(config, lastSyncedArtistryConfig))
-      return
-
-    // Pinia synchronization applies cloned snapshots in every renderer. Keep
-    // this IPC bridge edge-triggered so equal snapshots do not repeat IO.
-    lastSyncedArtistryConfig = config
-    void syncArtistryConfig(config)
-  }, { deep: true, immediate: true })
 
   context.value.on(electronGodotStageStatusChanged, (event) => {
     if (!event.body) {
@@ -306,20 +149,11 @@ function createFullStageRuntime() {
     syncGodotStageRenderer(event.body)
   })
 
-  context.value.on(electronPluginToolsChanged, () => {
-    void refreshPluginRuntimeTools()
-  })
-
   return {
     async initialize() {
       initializeAnalytics()
-      await authStore.initialize()
       await displayModelsStore.initialize()
       await cardStore.initialize()
-      registerAuthenticatedSetup()
-      if (!authStore.isAuthenticated)
-        await removeAuthenticationProviderConfiguration()
-
       await displayModelsStore.loadDisplayModelsFromIndexedDB()
       await settingsStore.initializeStageModel()
       await settingsAudioDeviceStore.initialize()
@@ -348,24 +182,8 @@ function createFullStageRuntime() {
       if (!isWidgetsWindow) {
         characterOrchestratorStore.initialize(syncedPinia)
       }
-
-      defineInvokeHandler(context.value, pluginProtocolListProviders, async () => listProvidersForPluginHost())
-
-      if (shouldPublishPluginHostCapabilities()) {
-        await reportPluginCapability({
-          key: pluginProtocolListProvidersEventName,
-          state: 'ready',
-          metadata: {
-            source: 'stage-ui',
-          },
-        })
-      }
-
-      inferencePreload.triggerPreload()
     },
     dispose() {
-      stopAuthenticatedSetup?.()
-      stopLoggedOutSetup?.()
       characterOrchestratorStore.dispose()
       contextBridgeStore.dispose()
     },
@@ -438,7 +256,6 @@ watch(themeColorsHueDynamic, () => {
 onUnmounted(() => {
   stopIOTraceHubBridge()
   stopModelAssetStatus()
-  stopLeadershipListener?.()
   chatStore.dispose()
   fullStageRuntime?.dispose()
   void chatStreamView?.dispose()
@@ -450,12 +267,39 @@ onUnmounted(() => {
     <Toaster />
   </ToasterRoot>
   <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !isControlsMenuWindow && !mainWindowFullscreen" />
+  <NimiConnection v-if="nimiSession && windowContext.fullscreenHost" class="airi-stage-nimi" />
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>
 </template>
 
 <style>
+aside.airi-stage-nimi {
+  width: max-content;
+  left: .75rem;
+  right: auto;
+}
+aside.airi-chat-nimi {
+  position: relative;
+  inset: auto;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+.airi-chat-nimi > div {
+  position: absolute;
+  top: calc(100% + .5rem);
+  right: 0;
+  width: min(18rem, calc(100vw - 2rem));
+  border-radius: .75rem;
+  background-color: var(--bg-color, Canvas);
+  box-shadow: 0 .25rem 1rem rgb(0 0 0 / 18%);
+  white-space: normal;
+}
+
 /* We need this to properly animate the CSS variable */
 @property --chromatic-hue {
   syntax: '<number>';

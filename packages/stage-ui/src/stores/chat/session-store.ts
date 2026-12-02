@@ -73,7 +73,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
-  const { userId, token: authToken } = storeToRefs(useAuthStore())
+  const { userId, canSyncAiriChats, token: authToken } = storeToRefs(useAuthStore())
   const syncPreferences = useSyncPreferencesStore()
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
   const chatSyncEnabled = computed(() => syncPreferences.isEnabled('chats'))
@@ -677,14 +677,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       conversation_id: sessionId,
       source: options?.messages?.length ? 'fork' : 'new_session',
       character_id: characterId,
-      cloud_synced: currentUserId !== 'local' && chatSyncEnabled.value,
+      cloud_synced: canSyncAiriChats.value && chatSyncEnabled.value,
     })
 
     // Fire-and-forget cloud reconcile so the freshly-minted session gets a
     // `cloudChatId` (POST /api/v1/chats) before the user types into it.
     // Reentrant: `reconcileCloudSessions` itself guards on `cloudReconcileTask`
     // so concurrent triggers collapse to a single in-flight task.
-    if (currentUserId !== 'local')
+    if (canSyncAiriChats.value)
       void reconcileCloudSessions()
 
     return sessionId
@@ -828,7 +828,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    */
   async function deleteSessions(sessionIds: string[]) {
     const currentUserId = getCurrentUserId()
-    const isCloudUser = currentUserId !== 'local'
+    const isCloudUser = canSyncAiriChats.value
     const removed: Array<{ sessionId: string, cloudChatId?: string }> = []
     // Each character that lost a session. The value is true when this window displayed one of the removed sessions.
     const affectedCharacters = new Map<string, boolean>()
@@ -1103,7 +1103,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     const reconcileTask = (async () => {
       const currentUserId = getCurrentUserId()
-      if (currentUserId === 'local') {
+      if (!canSyncAiriChats.value) {
         console.info('[chat-sync] reconcile skipped: anonymous user')
         return
       }
@@ -1376,7 +1376,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * from the auth `watch`.
    */
   function ensureCloudWsClient() {
-    if (getCurrentUserId() === 'local') {
+    if (!canSyncAiriChats.value) {
       console.info('[chat-sync] WS skipped: anonymous user')
       return
     }
@@ -1555,7 +1555,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    */
   async function refreshOutboxPendingCount() {
     const userId = getCurrentUserId()
-    if (userId === 'local') {
+    if (!canSyncAiriChats.value) {
       outboxPendingCount.value = 0
       return
     }
@@ -1606,7 +1606,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     replyToMessageId?: string
   }) {
     const userId = getCurrentUserId()
-    if (userId === 'local')
+    if (!canSyncAiriChats.value)
       return
 
     const entry = {
@@ -1663,7 +1663,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   async function drainOutboxBatch() {
     const userId = getCurrentUserId()
-    if (userId === 'local')
+    if (!canSyncAiriChats.value)
       return
     if (!wsClient || wsClient.status() !== 'open')
       return
@@ -1745,7 +1745,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    */
   async function drainTombstones(): Promise<void> {
     const userId = getCurrentUserId()
-    if (userId === 'local')
+    if (!canSyncAiriChats.value)
       return
 
     const tombstones = await chatSessionsRepo.getTombstones(userId)

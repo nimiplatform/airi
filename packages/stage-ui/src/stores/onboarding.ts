@@ -7,6 +7,7 @@ import { defineStore } from 'pinia'
 import { number, object, picklist, record, safeParse, string } from 'valibot'
 import { computed, ref, watch } from 'vue'
 
+import { isNimiSession } from '../libs/nimi-session'
 import { orderDeviceSetupPages } from '../libs/onboarding/device-setup-pages'
 import { isSherpawModelBundled } from '../libs/providers/providers/sherpaw/model-assets'
 import { useAuthStore } from './auth'
@@ -216,7 +217,8 @@ export const useOnboardingStore = defineStore('onboarding', () => {
   const deviceSetupPages = computed(() => orderDeviceSetupPages(devicePermissionsStore.permissions, deviceSetupFeatures))
 
   const needsProviderSetup = computed(() =>
-    !authStore.isAuthenticated
+    !isNimiSession()
+    && !authStore.isAuthenticated
     && !authStore.token
     && !hadEssentialProviderConfiguredAtStartup,
   )

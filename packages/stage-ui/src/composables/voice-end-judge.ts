@@ -21,7 +21,7 @@ export function useVoiceEndJudge() {
   const textModel = useVoiceTextModel()
 
   async function judge(transcript: string, context: ConversationContext, signal: AbortSignal) {
-    const selection = textModel.select()
+    const selection = await textModel.select(signal)
     if (!selection)
       throw new Error('No chat model is configured for voice end judgement')
 
@@ -41,7 +41,7 @@ export function useVoiceEndJudge() {
       },
     })
     return runInTraceSpan(span, signal, async () => {
-      const agent = createVoiceEndJudgeAgent({ generateText: textModel.generateText(selection) })
+      const agent = createVoiceEndJudgeAgent({ generateText: selection.generate })
       const judgement = await agent.judge(transcript, context, signal)
       span.update({
         [ATTR_DECISION_VERDICT]: judgement,

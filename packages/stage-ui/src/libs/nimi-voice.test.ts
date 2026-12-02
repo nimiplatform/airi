@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { requireNimiScope } from './nimi-session'
+import { speakWithNimi, transcribeWithNimi } from './nimi-voice'
+
+const model = vi.hoisted(() => ({
+  lifetime: new AbortController(),
+  synthesize: vi.fn(),
+  selectedVoice: vi.fn(),
+  transcribe: vi.fn(),
+  read: vi.fn(),
+}))
+vi.mock('./nimi-voice-preset', () => ({ selectedNimiVoice: model.selectedVoice }))
+vi.mock('./nimi-session', () => ({
+  requireNimiScope: () => ({ signal: model.lifetime.signal, client: { ai: { artifacts: { read: model.read } } } }),
+}))
+vi.mock('@nimiplatform/kit/features/generation/runtime', () => ({
+  runRuntimeSpeechSynthesize: model.synthesize,
+  runRuntimeSpeechTranscribe: model.transcribe,
+}))
+
+describe('nimi character voice', () => {
+  it('plays the bytes of the completed audio artifact with the selected preset', async () => {
+    model.selectedVoice.mockResolvedValueOnce({ kind: 'preset_voice_id', presetVoiceId: 'selected-voice' })
+    model.synthesize.mockResolvedValueOnce({ ok: true, output: { firstArtifact: { artifactId: 'audio-1' } } })
+    model.read.mockResolvedValueOnce({ bytes: new Uint8Array([4, 2]), mimeType: 'audio/wav' })
+    const sound = await speakWithNimi(requireNimiScope(), '你好', new AbortController().signal)
+    expect(model.synthesize).toHaveBeenCalledWith(expect.objectContaining({ text: '你好', voiceRef: { kind: 'preset_voice_id', presetVoiceId: 'selected-voice' } }))
+    expect(model.read).toHaveBeenCalledWith('audio-1')
+    expect(sound.type).toBe('audio/wav')
+    expect([...new Uint8Array(await sound.arrayBuffer())]).toEqual([4, 2])
+  })
+
+  it('preserves the recording MIME type and final transcript', async () => {
+    model.transcribe.mockResolvedValueOnce({ ok: true, output: { text: '请坐。' } })
+    const recording = new Blob([new Uint8Array([8, 6])], { type: 'audio/wav' })
+    expect(await transcribeWithNimi(recording, new AbortController().signal)).toEqual({ mode: 'generate', text: '请坐。' })
+    expect(model.transcribe).toHaveBeenCalledWith(expect.objectContaining({ audio: { type: 'bytes', bytes: new Uint8Array([8, 6]), mimeType: 'audio/wav' } }))
+  })
+
+  it('drops a reply whose connection ended before the audio arrived', async () => {
+    model.synthesize.mockResolvedValueOnce({ ok: true, output: { firstArtifact: { artifactId: 'old-audio' } } })
+    const read = Promise.withResolvers<{ bytes: Uint8Array, mimeType: string }>()
+    model.read.mockReturnValueOnce(read.promise)
+    const sound = speakWithNimi(requireNimiScope(), '等待', new AbortController().signal)
+    await vi.waitFor(() => expect(model.read).toHaveBeenCalledWith('old-audio'))
+    model.lifetime.abort()
+    read.resolve({ bytes: new Uint8Array([0]), mimeType: 'audio/wav' })
+    await expect(sound).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})

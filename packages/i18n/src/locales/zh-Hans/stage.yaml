@@ -472,3 +472,41 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
+
+nimi:
+  voicePreview:
+    voice: 朗读音色
+    modelVoice: 不指定音色
+    text: 朗读内容
+    greeting: 你好，很高兴又见到你！
+    generate: 生成语音试听
+    cancel: 取消试听
+    recording: 角色语音试听
+  disconnect: '断开 Home 连接'
+  signOut: '退出登录'
+  scope: '与角色聊天，听角色朗读，也可以录音转成文字。'
+  connect: '连接 Home'
+  task: '任务'
+  source: '模型来源'
+  connection: '连接'
+  search: '搜索模型'
+  model: '模型'
+  save: '保存模型'
+  narrow: '请输入更具体的模型名称。'
+  conflict: '配置已变更，请重新选择模型。'
+  tasks:
+    text-generate: '角色聊天'
+    audio-synthesize: '角色朗读'
+    audio-transcribe: '录音转写'
+  routes:
+    local: '这台电脑'
+    cloud: '云服务'
+    external: '外部服务'
+  status:
+    checking: '正在检查连接'
+    signed-out: '登录'
+    connected: '已连接'
+    connecting: '连接中'
+    disconnected: '已断开'
+    unavailable: '暂不可用'
+    recovering: '重新连接中'

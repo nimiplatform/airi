@@ -33,6 +33,8 @@ import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from 
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
+import { prepareNimiChat } from '../libs/nimi-chat'
+import { isNimiSession, nimiSnapshot, requireNimiScope } from '../libs/nimi-session'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -309,6 +311,8 @@ export const useChatStore = defineStore('chat', () => {
    */
   function sessionSystemPrompt(sessionId: string) {
     const persona = personaOf(sessionId)
+    if (isNimiSession())
+      return composeSystemPrompt(cardStore.getSystemPrompt(persona))
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
       + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona)) : '')
       + (drawsCards(sessionId) ? composeDrawCardPrompt() : '')
@@ -509,6 +513,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Whether a turn answers the owner: not a background task, and not a reply to a stored notice. */
   function isOwnerTurn(sessionId: string, sessionMessages: ChatHistoryItem[]) {
+    if (isNimiSession())
+      return false
     const lastUserMessage = sessionMessages.findLast(message => message.role === 'user')
     return !isTaskSession(sessionId) && (lastUserMessage?.role !== 'user' || !lastUserMessage.notice)
   }
@@ -516,7 +522,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Whether a session reaches cloud sync. A local-only session, such as a task or a scene, never syncs. */
   function syncsToCloud(sessionId: string) {
     const meta = chatSession.sessionMetas[sessionId]
-    return Boolean(meta && !staysLocal(meta))
+    return !isNimiSession() && Boolean(meta && !staysLocal(meta))
   }
 
   /** Runs one task: its own send without voice, then its status and a notice to the parent conversation. */
@@ -1200,6 +1206,8 @@ export const useChatStore = defineStore('chat', () => {
     context: {
       ingest: envelope => chatContext.ingestContextMessage(envelope),
       snapshot: () => {
+        if (isNimiSession())
+          return {}
         const snapshot = { ...chatContext.getContextsSnapshot() }
         // Account data belongs to this request, not the persistent context registry.
         // A signed-out request therefore cannot inherit the previous account snapshot.
@@ -1222,13 +1230,13 @@ export const useChatStore = defineStore('chat', () => {
     },
     getActiveSessionId: () => activeSessionId.value,
     getActiveProvider: () => activeProvider.value,
-    getSystemPromptSupplement: () => llmToolsetPromptsStore.activeToolsetPrompt,
+    getSystemPromptSupplement: () => isNimiSession() ? undefined : llmToolsetPromptsStore.activeToolsetPrompt,
     // Identity follows the session's persona at request time, so a card switch never rewrites another session.
     getSystemPrompt: sessionSystemPrompt,
     getContextWindow: sessionId => cardStore.getCard(personaOf(sessionId))?.extensions.airi.contextWindow ?? -1,
     runtimeContextProviders: [
       () => createRuntimePromptContext(runtimePrompt.value),
-      createMinecraftContext,
+      ...(isNimiSession() ? [] : [createMinecraftContext]),
     ],
     // A card that the model draws is part of its answer, so the reply shows the card, not the call.
     toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent },
@@ -1320,6 +1328,8 @@ export const useChatStore = defineStore('chat', () => {
     targetSessionId?: string,
   ) {
     const sessionId = targetSessionId ?? activeSessionId.value
+    if (isNimiSession())
+      throw new Error('Use the AIRI chat composer to start a Nimi conversation.')
     const generation = chatSession.getSessionGeneration(sessionId)
     const messageId = options.messageId ?? nanoid()
     const key = JSON.stringify([sessionId, messageId])
@@ -1429,6 +1439,10 @@ export const useChatStore = defineStore('chat', () => {
    * notice in the history said the same thing. Voice and other inputs get the reason from the thrown error.
    */
   function assertChatReady(sessionId: string) {
+    if (isNimiSession()) {
+      requireNimiScope()
+      return
+    }
     // The same check as the turn, on the same character. A session without a character fails later with its own error.
     const [characterId] = chatSession.characterMembersOf(sessionId)
     if (!characterId)
@@ -1479,6 +1493,25 @@ export const useChatStore = defineStore('chat', () => {
     if (!characterId)
       throw new Error('The target session has no character')
 
+    if (isNimiSession()) {
+      if (extra.background || extra.notice || !isOwnerSession(payload.sessionId) || isTaskSession(payload.sessionId))
+        throw new Error('Nimi chat accepts direct messages to this character.')
+      if (payload.tools?.length || invoked.length)
+        throw new Error('This Nimi conversation supports messages and attachments. Deselect tools and recipes before sending.')
+
+      const connection = await prepareNimiChat(signal)
+      return {
+        ...connection,
+        messageId: payload.messageId,
+        attachments: await storeChatAttachments(payload.attachments, payload.sessionId),
+        replyToMessageId: payload.replyToMessageId,
+        input: payload.input,
+        temperature: payload.temperature ?? consciousnessStore.activeTemperature,
+        topP: payload.topP ?? consciousnessStore.activeTopP,
+        systemPromptSupplement: voice && payload.speechContext ? `Voice context: ${payload.speechContext}` : '',
+        stickers: await stickersStore.selectCatalogForReply(),
+      }
+    }
     const { provider: providerId, model: modelId } = cardStore.getModules(characterId).consciousness
 
     const temperature = payload.temperature ?? consciousnessStore.activeTemperature
@@ -1725,6 +1758,8 @@ export const useChatStore = defineStore('chat', () => {
   /** Runs one stored tool call again and replaces its stored result. */
   async function rerunToolCall(payload: ChatToolCallRerunPayload): Promise<void> {
     assertSessionOpen(payload.sessionId)
+    if (isNimiSession())
+      throw new Error('This Nimi conversation does not run stored tools.')
     if (requiresToolSelection(payload.toolName) && !payload.tools?.some(tool => tool.name === payload.toolName))
       throw new Error('Select this tool before running it again.')
 
@@ -1829,6 +1864,8 @@ export const useChatStore = defineStore('chat', () => {
    * Before the cards are ready, and for a session without a character, it reads the selection of the consciousness store.
    */
   function chatReadyFor(sessionId: string) {
+    if (isNimiSession())
+      return nimiSnapshot.value?.runtime.status === 'connected' && isOwnerSession(sessionId) && !isTaskSession(sessionId)
     const [characterId] = chatSession.characterMembersOf(sessionId)
     if (!cardStore.ready || !characterId || !cardStore.getCard(characterId))
       return consciousnessStore.chatReady

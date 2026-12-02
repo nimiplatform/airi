@@ -4,7 +4,6 @@ import type { InferOutput } from 'valibot'
 import type { ChatButtonState, ChatDraftHandover, ChatMagnetState, ChatWindowMode, ChatWindowPreferences, FullscreenSurfaceId } from '../../../shared/eventa'
 import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
-import type { McpManager } from '../../services/airi/mcp-servers'
 import type { SettingsWindowManager } from '../settings'
 import type { WidgetsWindowManager } from '../widgets'
 
@@ -27,6 +26,7 @@ import {
 } from '../../../shared/eventa'
 import { focusWindow, showWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { chatWindowQuery, trustNimiWindow } from '../../libs/electron/nimi-windows'
 import { createConfig } from '../../libs/electron/persistence'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
@@ -137,7 +137,6 @@ export function setupChatWindowManager(params: {
   openFullscreenChat: () => void | Promise<void>
   widgetsManager: WidgetsWindowManager
   serverChannel: ServerChannel
-  mcpManager: McpManager
   i18n: I18n
 }): ChatWindowManager {
   const {
@@ -198,7 +197,6 @@ export function setupChatWindowManager(params: {
       window,
       widgetsManager: params.widgetsManager,
       serverChannel: params.serverChannel,
-      mcpManager: params.mcpManager,
       i18n: params.i18n,
       openSettingsWindow: params.openSettingsWindow,
     })
@@ -221,8 +219,10 @@ export function setupChatWindowManager(params: {
       ...(isMacOS ? { transparent: true, backgroundColor: '#00000000' } : {}),
       ...customTitleBarWindowConfig(),
       webPreferences: {
-        preload: getPreloadPath(),
-        sandbox: false,
+        preload: getPreloadPath('nimi'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
       },
     })
 
@@ -241,11 +241,9 @@ export function setupChatWindowManager(params: {
 
     try {
       await setupChatInvokes(window, context, 'legacy')
+      trustNimiWindow(window)
       await load(window, withHashRoute(baseUrl(getRendererRoot()), '/chat', {
-        query: {
-          'stage-runtime': 'minimal',
-          'synced-leader': 'false',
-        },
+        query: chatWindowQuery,
       }))
     }
     catch (error) {

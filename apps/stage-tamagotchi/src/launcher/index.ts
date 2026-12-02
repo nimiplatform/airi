@@ -1,62 +1,47 @@
 import process from 'node:process'
 
-import { mkdirSync } from 'node:fs'
-
-import config from 'virtual:ergosphere-it/config'
-
-import { startLauncher } from '@ergosphere-it/electron/launcher'
 import { errorMessageFrom } from '@moeru/std'
+import { configureNimiElectronAppHostProfile } from '@nimiplatform/kit/shell/electron/host-profile'
 import { app } from 'electron'
-import { ensureSelfResponsible } from 'node-macos-disclaim'
 
-/**
- * Makes AIRI its own TCC responsible process on macOS.
- *
- * When a terminal or Steam starts AIRI, macOS checks the privacy permissions of that launcher, not of AIRI. Screen and
- * system audio capture then gives silence, and permission prompts show the name of the launcher. The call re-execs
- * AIRI in place with the same PID. It does nothing when AIRI is already its own responsible process, for example after
- * a start from Finder or the Dock.
- *
- * Development runs keep the permissions of the terminal. The path of their Electron binary changes, so permissions
- * that macOS gave to it do not last.
- */
-function becomeOwnResponsibleProcess() {
-  if (!app.isPackaged)
-    return
+declare const __AIRI_NIMI_DEV__: boolean
 
-  try {
-    ensureSelfResponsible()
+try {
+  configureNimiElectronAppHostProfile(app)
+}
+catch (error) {
+  process.stderr.write(`[nimi-app-host-profile] ${errorMessageFrom(error) ?? String(error)}\n`)
+  app.exit(78)
+  throw error
+}
+
+async function startAiri() {
+  const rendererArguments = process.argv.filter(value => value.startsWith('--nimi-dev-renderer-url'))
+  if (__AIRI_NIMI_DEV__) {
+    if (rendererArguments.length !== 1 || rendererArguments[0] !== '--nimi-dev-renderer-url=http://127.0.0.1:1488')
+      throw new Error('AIRI requires its Desktop-supervised development renderer.')
+    Object.assign(process.env, { ELECTRON_RENDERER_URL: 'http://127.0.0.1:1488' })
   }
-  catch (error) {
-    // AIRI still works as a child of the launcher, only with the permissions of the launcher.
-    console.warn(`[launcher] Cannot make AIRI its own TCC responsible process: ${errorMessageFrom(error) ?? 'unknown error'}`)
+  else {
+    if (rendererArguments.length || process.env.ELECTRON_RENDERER_URL)
+      throw new Error('Installed AIRI loads its packaged renderer.')
+    if (process.platform === 'darwin') {
+      const { ensureSelfResponsible } = await import('node-macos-disclaim')
+      try {
+        ensureSelfResponsible()
+      }
+      catch (error) {
+        console.warn('macOS kept the launcher’s privacy permission attribution.', error)
+      }
+    }
   }
+
+  const { startLauncher } = await import('@ergosphere-it/electron/launcher')
+  const { default: config } = await import('virtual:ergosphere-it/config')
+  // Nimi verifies installed packages. Only the Ergosphere bundle shipped in that package may run.
+  await startLauncher({ ...config, disabled: true, launcherUrl: import.meta.url })
 }
 
-/**
- * Flatpak and Nix installs use the build of the deb and rpm packages, so only the runtime can tell them. Their package
- * managers update the app, so the updater stays off. See `isExternallyUpdatedInstall` in
- * `src/main/services/electron/auto-updater.ts`.
- */
-function isUpdatedByPackageManager() {
-  return !!process.env.FLATPAK_ID || process.env.AIRI_DISTRIBUTION === 'nix'
-}
-
-// Re-exec before the launcher loads a bundle, so that no update work runs twice.
-becomeOwnResponsibleProcess()
-
-// The launcher claims the instance lock before loading main. Select its profile before that claim.
-const appUserDataPath = process.env.APP_USER_DATA_PATH?.trim()
-if (appUserDataPath) {
-  mkdirSync(appUserDataPath, { recursive: true })
-  app.setPath('userData', appUserDataPath)
-}
-
-// NOTICE: Electron emits `ready` only after the top-level await of its entry, so the bundle main starts before ready.
-// See the custom launcher section of the @ergosphere-it/electron API reference.
+// Electron must wait for the application bundle to register its URL schemes before it emits ready.
 // eslint-disable-next-line antfu/no-top-level-await
-await startLauncher({
-  ...config,
-  disabled: config.disabled || isUpdatedByPackageManager(),
-  launcherUrl: import.meta.url,
-})
+await startAiri()

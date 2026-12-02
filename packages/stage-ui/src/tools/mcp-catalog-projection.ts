@@ -34,6 +34,8 @@ function projectCatalog(text: string): string {
 function projectContinuation(continuation: ProviderContinuation, calls: Set<string>): ProviderContinuation {
   // Native replay can bypass portable content. Replace only the correlated catalog result,
   // leaving reasoning, provider extensions, unrelated results and every original call intact.
+  if (continuation.protocol === 'nimi')
+    return continuation
   if (continuation.protocol === 'chat-completions') {
     return { ...continuation, data: continuation.data.map(message => message.role === 'tool' && calls.has(message.tool_call_id)
       ? { ...message, content: typeof message.content === 'string'

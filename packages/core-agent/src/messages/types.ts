@@ -169,7 +169,12 @@ export interface SegmentToolResult {
 export type ProviderContinuation = { scope: string } & (
   | { protocol: 'chat-completions', data: ChatMessage[] }
   | { protocol: 'responses', data: ItemParam[] }
+  | { protocol: 'nimi', data: NimiHistoryItem[] }
 )
+
+export type NimiHistoryItem
+  = | { type: 'text' | 'reasoning-summary', text: string }
+    | { type: 'reasoning-continuity', carrier: { kind: string, version: number, payload: number[] } }
 
 /**
  * Plain text segment for projected message rendering.

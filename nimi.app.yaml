@@ -1,0 +1,145 @@
+app_id: io.github.nimiplatform.airi
+public_slug: airi
+display_name: AIRI
+version: 0.15.5
+profile: standalone
+manifest_role: submitted-input
+app_access:
+  - runtime.consume
+capability_contract_refs:
+  - text.generate
+  - audio.synthesize
+  - audio.transcribe
+required_standardized_feature_refs: []
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:1488
+    host_source_directory: apps/stage-tamagotchi/src
+  web:
+    command: pnpm run dev:web-renderer
+    origin: https://airi.localhost:4488
+    redirect_uri: https://airi.localhost:4488/
+    client_id: io.github.nimiplatform.airi.web.dev
+storage_policy:
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: AIRI browser storage for the current Web origin or desktop profile
+      purpose: Character settings, conversation history, recordings and imported character files
+      expected_size_band: A few MiB of text to hundreds of MiB with media
+    - path_pattern: User-selected export locations
+      purpose: Character and conversation exports saved by the user
+      expected_size_band: Varies with included models and audio
+safety_profile:
+  intended_audience: teen
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: absent
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: exportable
+        publication_control: not-applicable
+        in_product_notice: absent
+        export_visible_marking: absent
+        machine_readable_marking: absent
+      - modality: audio
+        exposure: in-app-only
+        publication_control: not-applicable
+        in_product_notice: absent
+        export_visible_marking: not-applicable
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: true
+    telemetry: [crash-diagnostics, usage-analytics]
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []
+metadata:
+  author: Moeru AI Project AIRI Team and contributors
+  summary: Talk with an animated character, hear its replies and keep your conversations.
+  icon: apps/stage-tamagotchi/build/icon-512.png
+  release_notes: RELEASE_NOTES.md
+  homepage_url: https://github.com/nimiplatform/airi
+  support_url: https://github.com/nimiplatform/airi/issues
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: companions-chat
+    secondary_genres: []
+    tag_ids: [companions, conversation, voice]
+    brand:
+      accent_color: '#337E91'
+      surface_tone: light
+    locales:
+      en:
+        display_name: AIRI
+        tagline: Talk with a character who shares your screen.
+        summary: Choose a character, type a message or record your voice. Watch your companion respond on stage and return to the conversation later.
+        highlights:
+          - id: character-stage
+            title: Choose a face for your companion
+            description: Switch between an illustrated Live2D character and a three-dimensional VRM avatar.
+            showcase_id: character-models
+          - id: character-chat
+            title: Pick up the conversation
+            description: See the character and your chat together, with earlier messages close at hand.
+            showcase_id: desktop-chat
+      zh:
+        display_name: AIRI
+        tagline: 让屏幕上的角色陪你聊一会儿。
+        summary: 选择喜欢的角色，输入文字或录下语音，边看角色的动作边聊天。下次回来，还能接着上次的话题说下去。
+        introduction_file: NIMI_APP.zh.md
+        highlights:
+          - id: character-stage
+            title: 选择伙伴的模样
+            description: 用 Live2D 展现插画角色的表情，或换上立体的 VRM 形象。
+            showcase_id: character-models
+          - id: character-chat
+            title: 接着上次的话题聊
+            description: 一边看舞台上的角色，一边在旁边的聊天面板翻阅消息、继续对话。
+            showcase_id: desktop-chat
+    media:
+      capsule_wide:
+        default: assets/storefront/capsule.webp
+        alt:
+          en: The Project AIRI wordmark and a blue-haired character on a pale blue background.
+          zh: 浅蓝色背景上的 Project AIRI 标志与蓝发角色。
+      hero_banner:
+        default: assets/storefront/hero.webp
+        focal_point: {x: 0.69, y: 0.48}
+        alt:
+          en: The Project AIRI mascot looks toward a greeting beside the AIRI name.
+          zh: Project AIRI 的蓝发角色旁是 AIRI 标志和问候气泡。
+      showcase:
+        - id: character-models
+          kind: poster
+          target_carrier: desktop
+          is_fictional_sample: false
+          default: assets/storefront/character-models.webp
+          title:
+            en: One character, two renderers
+            zh: 同一个角色的两种模样
+          caption:
+            en: A full-body VRM avatar and a Live2D close-up from AIRI’s desktop stage, shown side by side.
+            zh: AIRI 桌面舞台里的两种形象，左侧为 VRM 全身像，右侧为 Live2D 近景。
+          alt:
+            en: Two original desktop stage captures of AIRI’s blue-haired character in 3D and as a moving illustration.
+            zh: 两张并列的桌面舞台原版截图，分别展示蓝发角色的三维形象和插画形象。
+        - id: desktop-chat
+          kind: poster
+          target_carrier: desktop
+          is_fictional_sample: true
+          default: assets/storefront/desktop-chat.webp
+          title:
+            en: A word of encouragement from Iru
+            zh: 听听 Iru 的鼓励
+          caption:
+            en: The desktop stage and chat windows show Iru replying in Chinese to a sample request for encouragement about drawing.
+            zh: 左侧是桌面舞台，右侧的真实聊天窗口中，Iru 正在用中文鼓励练习画画的朋友。
+          alt:
+            en: Iru stands on the left. The desktop chat shows the connected Nimi status, a Chinese question, and Iru’s reply about learning by trying.
+            zh: 左边是角色 Iru，右边的桌面聊天窗口显示 Nimi 已连接，并保留画画请求与中文鼓励回复。

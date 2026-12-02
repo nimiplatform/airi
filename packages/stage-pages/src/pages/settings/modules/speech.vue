@@ -10,6 +10,8 @@ import {
   VoiceCardManySelect,
 } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
+import { isNimiSession, requireNimiScope } from '@proj-airi/stage-ui/libs/nimi-session'
+import { speakWithNimi } from '@proj-airi/stage-ui/libs/nimi-voice'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
@@ -26,7 +28,7 @@ import {
 } from '@proj-airi/ui'
 import { generateSpeech } from '@xsai/generate-speech'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -416,6 +418,28 @@ async function generateTestSpeech() {
   if (!speechStore.enabled)
     return
   const signal = previewCancellation.signal
+  if (isNimiSession()) {
+    if (!testText.value.trim())
+      return
+    stopTestAudio()
+    isGenerating.value = true
+    errorMessage.value = ''
+    try {
+      const audio = await speakWithNimi(requireNimiScope(), testText.value, signal)
+      audioUrl.value = URL.createObjectURL(audio)
+      await nextTick()
+      signal.throwIfAborted()
+      await audioPlayer.value?.play()
+    }
+    catch (error) {
+      if (!signal.aborted)
+        errorMessage.value = errorMessageFrom(error) ?? String(error)
+    }
+    finally {
+      isGenerating.value = false
+    }
+    return
+  }
   if (!testText.value.trim() && !useSSML.value)
     return
 
@@ -968,11 +992,11 @@ async function handleDeleteProvider(providerId: string) {
 
           <div flex="~ row" gap-4>
             <button
-              :disabled="!speechStore.enabled || isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !activeSpeechVoice"
+              :disabled="!speechStore.enabled || isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || (!isNimiSession() && !activeSpeechVoice)"
               :class="[
                 'rounded-lg px-4 py-2 text-sm transition-colors duration-250 ease-in-out',
                 'bg-neutral-700 text-neutral-100 dark:bg-neutral-300 dark:text-neutral-900',
-                { 'opacity-50 cursor-not-allowed': !speechStore.enabled || isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !activeSpeechVoice },
+                { 'opacity-50 cursor-not-allowed': !speechStore.enabled || isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || (!isNimiSession() && !activeSpeechVoice) },
               ]"
               @click="generateTestSpeech"
             >

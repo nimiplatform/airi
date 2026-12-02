@@ -20,6 +20,8 @@ import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { useAnalytics } from '../../composables/use-analytics'
 import { createHearingTranscriber } from '../../libs/audio/hearing-transcriber'
+import { isNimiSession, nimiSnapshot, requireNimiScope } from '../../libs/nimi-session'
+import { transcribeWithNimi } from '../../libs/nimi-voice'
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers'
 import { APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID, executeAppleSpeechStream } from '../../libs/providers/providers/apple-speech'
 import { executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/sherpaw'
@@ -224,7 +226,7 @@ export function resolveStreamTranscriptionExecutor(providerId: string): StreamTr
  * - A setup error when no provider is selected, otherwise `undefined`.
  */
 export function resolveActiveTranscriptionProviderError(providerId: string): string | undefined {
-  if (providerId)
+  if (isNimiSession() || providerId)
     return undefined
 
   return 'No active transcription provider selected. Select a provider in Settings > Hearing.'
@@ -396,6 +398,8 @@ export const useHearingStore = defineStore('hearing-store', () => {
   }
 
   const configured = computed(() => {
+    if (isNimiSession())
+      return nimiSnapshot.value?.runtime.status === 'connected'
     if (!enabled.value || !activeTranscriptionProvider.value)
       return false
 
@@ -457,6 +461,11 @@ export const useHearingStore = defineStore('hearing-store', () => {
       file?: File
       fileName?: string
       inputAudioStream?: ReadableStream<ArrayBuffer | ArrayBufferView>
+    }
+    if (isNimiSession()) {
+      if (!normalizedInput.file)
+        throw new Error('Record an audio file before sending it to Nimi.')
+      return transcribeWithNimi(normalizedInput.file, signal)
     }
     const features = providersStore.getTranscriptionFeatures(providerId)
     const streamExecutor = resolveStreamTranscriptionExecutor(providerId)
@@ -573,6 +582,14 @@ export const useHearingStore = defineStore('hearing-store', () => {
   function createTranscriber(providerId = activeTranscriptionProvider.value, trace: HearingTranscriberTraceOptions = {}): StreamingTranscriber {
     const recognitionSignal = recognition.signal
     recognitionSignal.throwIfAborted()
+    if (isNimiSession()) {
+      const scope = requireNimiScope()
+      return createHearingTranscriber(async (audio, requestSignal) => {
+        const signal = AbortSignal.any([requestSignal, recognitionSignal, scope.signal])
+        const wav = await encodeWav(audio, { sampleRate: 16000, channels: 1 }, signal)
+        return transcribeWithNimi(new Blob([wav], { type: 'audio/wav' }), signal, scope)
+      }, trace)
+    }
     const config = structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
     const model = resolveActiveTranscriptionModel(activeTranscriptionModel.value, config)
     const threshold = confidenceThreshold.value

@@ -65,7 +65,9 @@
     "./workers": "./src/workers/index.ts",
     "./utils": "./src/utils/index.ts",
     "./types/*": "./src/types/*.ts",
-    "./types": "./src/types/index.ts"
+    "./types": "./src/types/index.ts",
+    "./components/nimi-connection.vue": "./src/components/nimi-connection.vue",
+    "./components/nimi-voice-preview.vue": "./src/components/nimi-voice-preview.vue"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit",
@@ -86,6 +88,8 @@
     "@iconify/utils": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
+    "@nimiplatform/kit": "^0.24.0-rc.23",
+    "@nimiplatform/sdk": "^0.24.0-rc.14",
     "@openpanel/web": "catalog:",
     "@openuidev/lang-core": "catalog:",
     "@pinia/colada": "catalog:",

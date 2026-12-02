@@ -14,6 +14,7 @@ import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { isNimiSession } from '../../libs/nimi-session'
 import {
   CHAT_COMPLETIONS_VALIDATOR_ID,
   getProviderValidationIntervalMs,
@@ -27,6 +28,11 @@ import { getSchemaDefault } from '../../libs/zod'
 import { useAuthStore } from '../auth'
 import { useProviderConfigStore } from './config'
 import { normalizeProviderConfigDefaults } from './config-defaults'
+
+function requireProviderAccess() {
+  if (isNimiSession())
+    throw new Error('Select a model through the Nimi connection.')
+}
 
 export type { ModelInfo, VoiceInfo } from '../../libs/providers/types'
 
@@ -271,6 +277,7 @@ export const useProviderStore = defineStore('provider', () => {
     config: Record<string, unknown>,
     options: { onlyChatPingCheck?: boolean, skipChatPingCheck?: boolean } = {},
   ) {
+    requireProviderAccess()
     await waitForProviderMetadata()
     const definition = getProviderDefinition(providerId)
     const schemaDefaults = getDefaultProviderConfig(providerId)
@@ -569,6 +576,8 @@ export const useProviderStore = defineStore('provider', () => {
 
   // Update configuration status for listed providers only.
   async function updateConfigurationStatus() {
+    if (isNimiSession())
+      return
     await waitForProviderMetadata()
     await Promise.all(Object.entries(providerMetadata.value)
       .filter(([providerId]) => shouldListProvider(providerId) || providerId === 'browser-web-speech-api')
@@ -585,6 +594,8 @@ export const useProviderStore = defineStore('provider', () => {
   }
 
   async function refreshListedProviderValidation() {
+    if (isNimiSession())
+      return
     reconcileUnlistedProviders()
     await updateConfigurationStatus()
     startPeriodicRuntimeValidation()
@@ -697,6 +708,7 @@ export const useProviderStore = defineStore('provider', () => {
   }
 
   async function listProviderModels(providerId: string, config: Record<string, unknown>) {
+    requireProviderAccess()
     const definition = getProviderDefinition(providerId)
     const provider = await definition.createProvider(config)
     try {
@@ -759,6 +771,7 @@ export const useProviderStore = defineStore('provider', () => {
 
   /** Returns undefined when an authentication transition invalidates this request. */
   async function listProviderVoices(providerId: string, model?: string, configuration?: VoiceCatalogConfiguration): Promise<VoiceInfo[] | undefined> {
+    requireProviderAccess()
     const request = configuration ?? getVoiceCatalogConfiguration(providerId)
     const definition = getProviderDefinition(request.definitionId)
     if (!hasProviderVoiceCatalogAccess(request.definitionId))
@@ -821,6 +834,7 @@ export const useProviderStore = defineStore('provider', () => {
     providerId: string,
     config: Record<string, unknown>,
   ) {
+    requireProviderAccess()
     const definition = getProviderDefinition(providerId)
     const loadModel = definition.extraMethods?.loadModel
     if (!loadModel)
@@ -1020,6 +1034,7 @@ export const useProviderStore = defineStore('provider', () => {
    * A replicated configuration invalidates the previous instance before reuse.
    */
   async function getProviderInstance<R extends ProviderInstance>(providerId: string): Promise<R> {
+    requireProviderAccess()
     await waitForProviderMetadata()
     const definition = getProviderDefinition(providerId)
 
@@ -1152,6 +1167,8 @@ export const useProviderStore = defineStore('provider', () => {
   }
 
   function shouldListProvider(providerId: string) {
+    if (isNimiSession())
+      return false
     return !!addedProviders.value[providerId] || isProviderConfigDirty(providerId)
   }
 

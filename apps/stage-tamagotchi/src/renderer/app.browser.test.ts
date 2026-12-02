@@ -4,7 +4,7 @@ import type { BrowserWindow, IpcMain, IpcMainEvent, IpcRendererEvent, WebContent
 
 import type { PluginCapabilityPayload } from '../shared/eventa/plugin/capabilities'
 
-import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
+import { defineInvokeHandler } from '@moeru/eventa'
 import { createContext as createMainContext } from '@moeru/eventa/adapters/electron/main'
 import { PiniaColada } from '@pinia/colada'
 import { electron } from '@proj-airi/electron-eventa'
@@ -40,7 +40,7 @@ import {
   i18nSetLocale,
 } from '../shared/eventa'
 import { homeAssistantGetConfig } from '../shared/eventa/home-assistant'
-import { electronPluginUpdateCapability, pluginProtocolListProviders, pluginProtocolListProvidersEventName } from '../shared/eventa/plugin/capabilities'
+import { electronPluginUpdateCapability } from '../shared/eventa/plugin/capabilities'
 import { electronPluginListXsaiTools } from '../shared/eventa/plugin/tools'
 import { resolveRendererWindowContext } from './window-context'
 
@@ -54,7 +54,7 @@ const inference = vi.hoisted(() => ({
   deviceLossCount: 0,
 } satisfies KokoroAdapter))
 
-// The adapter owns model downloads. Startup still uses the real preload scheduler.
+// Observe any attempt to preload an upstream model when a saved provider is present.
 vi.mock('@proj-airi/stage-ui/libs/inference/adapters/kokoro', () => ({
   getKokoroAdapter: async () => inference,
 }))
@@ -326,7 +326,7 @@ async function renderStage(routePath: string, search: string) {
     await expect.poll(() => rendererRuntime.isLeader(), { timeout: 5000 }).toBe(true)
   }
 
-  // Seed provider state through its owner before App schedules inference.
+  // An existing AIRI profile can still contain an old provider selection.
   // Followers receive that state through the real synchronization transport.
   const providers = useProviderConfigStore(leader?.pinia ?? pinia)
   await providers.ensureProvider('kokoro-local', 'kokoro-local', { model: 'q8' })
@@ -341,7 +341,6 @@ async function renderStage(routePath: string, search: string) {
     getWindowLifecycleState,
     initializeCharacter,
     leader,
-    listProviders: defineInvoke(bridge.main, pluginProtocolListProviders),
     pinia,
     refreshHomeAssistantTools,
     reports,
@@ -361,29 +360,14 @@ afterEach(() => {
 })
 
 describe('renderer startup', () => {
-  // ROOT CAUSE:
-  //
-  // The full runtime awaited a mouse RPC after its main-process handler was removed.
-  // That unresolved call blocked provider registration, capability reporting, and preload.
-  // Removing the obsolete call lets these startup steps finish through the current IPC contracts.
-  // https://github.com/moeru-ai/airi/pull/2530
-  it('completes main window startup without the obsolete mouse handler (PR #2530)', async () => {
+  it('starts the character in the main stage without initializing external tools or an upstream model', async () => {
     const stage = await renderStage('/', '?synced-leader=true')
-
-    await expect.poll(() => ({ errors: stage.errors, reports: stage.reports }), { timeout: 5000 }).toEqual({
-      errors: [],
-      reports: [{
-        key: pluginProtocolListProvidersEventName,
-        state: 'ready',
-        metadata: { source: 'stage-ui' },
-      }],
-    })
+    await expect.poll(() => stage.initializeCharacter.mock.calls, { timeout: 5000 }).toHaveLength(1)
+    expect(stage.errors).toEqual([])
     expect(stage.runtime.isLeader()).toBe(true)
-    expect(stage.initializeCharacter).toHaveBeenCalledTimes(1)
-    await expect(stage.listProviders()).resolves.toContainEqual({ name: 'Kokoro TTS' })
-    await expect.poll(() => inference.loadModel.mock.calls, { timeout: 5000 }).toHaveLength(1)
-    expect(inference.loadModel).toHaveBeenCalledWith('q8', 'wasm', { signal: expect.any(AbortSignal) })
-    await expect.poll(() => stage.refreshHomeAssistantTools.mock.calls, { timeout: 5000 }).toHaveLength(1)
+    expect(stage.reports).toEqual([])
+    expect(inference.loadModel).not.toHaveBeenCalled()
+    expect(stage.refreshHomeAssistantTools).not.toHaveBeenCalled()
   }, 15000)
 
   // Chat and widgets follow the main Stage window. Each case keeps the query
@@ -409,14 +393,12 @@ describe('renderer startup', () => {
   it('starts widgets as a full follower without the character orchestrator', async () => {
     const stage = await renderStage('/widgets', '?synced-leader=false')
 
-    await expect.poll(() => ({ errors: stage.errors, reports: stage.reports }), { timeout: 5000 }).toMatchObject({
-      errors: [],
-      reports: [{ key: pluginProtocolListProvidersEventName, state: 'ready' }],
-    })
+    await expect.poll(() => stage.getWindowLifecycleState.mock.calls, { timeout: 5000 }).not.toHaveLength(0)
+    expect(stage.errors).toEqual([])
     expect(stage.runtime.isLeader()).toBe(false)
     expect(stage.runtime.getLeaderId()).toBe(stage.leader?.runtime.participantId)
     expect(stage.initializeCharacter).not.toHaveBeenCalled()
-    await expect(stage.listProviders()).resolves.toContainEqual({ name: 'Kokoro TTS' })
-    await expect.poll(() => inference.loadModel.mock.calls, { timeout: 5000 }).toHaveLength(1)
+    expect(stage.reports).toEqual([])
+    expect(inference.loadModel).not.toHaveBeenCalled()
   }, 15000)
 })

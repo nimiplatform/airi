@@ -14,16 +14,14 @@ function getLocale() {
   return resolveSupportedLocale(language, Object.keys(messages!))
 }
 
-const locale = getLocale()
-
-// Chromium picks the fallback font for CJK text from the document language.
-// It must follow the UI locale, so the OS language does not choose the font.
-// `App.vue` updates it when the language changes.
-document.documentElement.lang = locale
-
-export const i18n = createI18n({
-  legacy: false,
-  locale,
-  messages,
-  ...createFallbackOptions(console.error),
-})
+export function createStageI18n() {
+  const locale = getLocale()
+  // Chromium uses the document language to choose CJK fallback fonts.
+  document.documentElement.lang = locale
+  return createI18n({
+    legacy: false,
+    locale,
+    messages,
+    ...createFallbackOptions(console.error),
+  })
+}

@@ -162,3 +162,12 @@ apps/*/src/renderer/public/sherpaw/
 
 # Vieval caches and report artifacts
 .vieval
+
+# Generated local Nimi packages, references and acceptance output
+/.nimi/local/
+
+# Desktop-supervised development entry
+/dist-electron/
+
+/nimi-web-*.zip
+/apps/stage-web/dist-nimi-web/

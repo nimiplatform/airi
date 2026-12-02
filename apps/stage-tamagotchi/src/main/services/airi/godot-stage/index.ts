@@ -55,6 +55,7 @@ import {
 } from '../../../../shared/eventa'
 import { onAppBeforeQuit } from '../../../libs/bootkit/lifecycle'
 import { getElectronMainDirname } from '../../../libs/electron/location'
+import { godotStageEnvironment, pipeProcessLog } from './process'
 
 type GodotStageProcess = ChildProcessByStdio<null, Readable, Readable>
 type MainContext = ReturnType<typeof createContext>['context']
@@ -557,7 +558,7 @@ export function createGodotStageManager(): GodotStageManager {
             spawnArgs,
             {
               cwd: spawnCwd,
-              env: resolveGodotStageProcessEnv(),
+              env: godotStageEnvironment(process.env, app.isPackaged),
               stdio: ['ignore', 'pipe', 'pipe'],
               windowsHide: false,
             },
@@ -823,15 +824,6 @@ function parseSocketMessage(message: WebSocketMessage): GodotStageSocketEnvelope
   return result.output
 }
 
-function pipeProcessLog(stream: Readable, write: (message: string) => void) {
-  stream.on('data', (data) => {
-    const message = data.toString('utf-8').trim()
-    if (message) {
-      write(message)
-    }
-  })
-}
-
 // Packaged builds ship a pre-exported sidecar under Electron resources.
 async function resolveExportedGodotBinary(): Promise<string | undefined> {
   const platform = process.platform
@@ -923,15 +915,6 @@ function resolveGodotStageDebugLaunchOptions() {
   return {
     engineArgs: remoteDebugUri ? ['--remote-debug', remoteDebugUri] : [],
     remoteDebugUri,
-  }
-}
-
-function resolveGodotStageProcessEnv(): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    AIRI_GODOT_STAGE_DEV_MODE: app.isPackaged
-      ? process.env.AIRI_GODOT_STAGE_DEV_MODE ?? '0'
-      : process.env.AIRI_GODOT_STAGE_DEV_MODE ?? '1',
   }
 }
 

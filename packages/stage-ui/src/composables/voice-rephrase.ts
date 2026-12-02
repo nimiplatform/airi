@@ -21,7 +21,7 @@ export function useVoiceRephrase() {
   const textModel = useVoiceTextModel()
 
   async function rephrase(segments: readonly string[], signal: AbortSignal, input: { inputId: string, sessionId: string }) {
-    const selection = textModel.select()
+    const selection = await textModel.select(signal)
     if (!selection)
       throw new Error('No chat model is configured for voice rephrasing')
 
@@ -36,7 +36,7 @@ export function useVoiceRephrase() {
       },
     })
     return runInTraceSpan(span, signal, async () => {
-      const agent = createVoiceTranscriptionRephraseAgent({ generateText: textModel.generateText(selection) })
+      const agent = createVoiceTranscriptionRephraseAgent({ generateText: selection.generate })
       const rewritten = await agent.rephrase(segments, signal)
       span.update({ [VoiceAttributes.RephraseChangedCount]: rewritten.filter((text, index) => text.trim() !== segments[index]?.trim()).length })
       return rewritten

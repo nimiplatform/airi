@@ -16,6 +16,8 @@ import { useI18n } from 'vue-i18n'
 import { toXml } from 'xast-util-to-xml'
 import { x } from 'xastscript'
 
+import { isNimiSession, nimiSnapshot, requireNimiScope } from '../../libs/nimi-session'
+import { speakWithNimi } from '../../libs/nimi-voice'
 import { injectKeyPiniaSynced } from '../../libs/pinia/synced-context'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, pickOfficialSpeechVoice, picksSpeechVoiceAutomatically } from '../../libs/providers/providers/official'
@@ -225,6 +227,8 @@ export const useSpeechStore = defineStore('speech', () => {
 
   /** Captures configuration and tracks this renderer's cancelable RPC wait. */
   async function loadVoicesForProvider(provider: string, model?: string): Promise<VoiceInfo[]> {
+    if (isNimiSession())
+      return []
     if (!provider || disposed)
       return []
     const sequence = ++localRequestSequence
@@ -334,7 +338,7 @@ export const useSpeechStore = defineStore('speech', () => {
    * A failed load keeps the voices of an earlier load. An expired provider session removes them.
    */
   async function loadVoicesForCharacter(provider: string, model?: string): Promise<void> {
-    if (!provider || provider === 'speech-noop' || disposed)
+    if (isNimiSession() || !provider || provider === 'speech-noop' || disposed)
       return
     if (provider === activeSpeechProvider.value && (model ?? '') === activeSpeechModel.value)
       return
@@ -667,6 +671,8 @@ export const useSpeechStore = defineStore('speech', () => {
   ): Promise<ArrayBuffer> {
     const signal = synthesis.signal
     signal.throwIfAborted()
+    if (isNimiSession())
+      return (await speakWithNimi(requireNimiScope(), input, signal)).arrayBuffer()
     const requestProviderConfig = activeSpeechProvider.value === OFFICIAL_SPEECH_PROVIDER_ID
       || activeSpeechProvider.value === OFFICIAL_SPEECH_STREAMING_PROVIDER_ID
       ? withAiriTtsAnalytics(providerConfig, analytics)
@@ -687,6 +693,10 @@ export const useSpeechStore = defineStore('speech', () => {
     if (!enabled.value)
       return { ...output, synthesize: async () => null }
     const synthesisSignal = synthesis.signal
+    if (isNimiSession()) {
+      const scope = requireNimiScope()
+      return { ...output, synthesize: (request, signal) => speakWithNimi(scope, request.text, AbortSignal.any([signal, synthesisSignal])) }
+    }
     const providerId = selection.provider
     const config = structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
     // The catalog of the store is the current one for the selection of the store. For another selection, the voices
@@ -815,6 +825,8 @@ export const useSpeechStore = defineStore('speech', () => {
   }
 
   const configured = computed(() => {
+    if (isNimiSession())
+      return nimiSnapshot.value?.runtime.status === 'connected'
     if (!enabled.value)
       return false
     if (activeSpeechProvider.value === 'speech-noop')

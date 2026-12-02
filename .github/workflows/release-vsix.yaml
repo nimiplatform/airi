@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   release-vsix:
+    if: github.repository != 'nimiplatform/airi' || !startsWith(github.ref_name, 'v')
     name: Release
     runs-on: ubuntu-latest
     steps:

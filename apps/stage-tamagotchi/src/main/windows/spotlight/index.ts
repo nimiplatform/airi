@@ -22,6 +22,7 @@ import {
 import { isSafeSpotlightAccelerator } from '../../../shared/spotlight-shortcut'
 import { focusWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { chatWindowQuery, trustNimiWindow } from '../../libs/electron/nimi-windows'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
 import { excludeWindowFromTaskbar } from '../shared/app-icon'
@@ -108,8 +109,10 @@ export function setupSpotlightWindowManager(params: {
       alwaysOnTop: true,
       icon,
       webPreferences: {
-        preload: getPreloadPath(),
-        sandbox: false,
+        preload: getPreloadPath('nimi'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
       },
     })
 
@@ -136,11 +139,9 @@ export function setupSpotlightWindowManager(params: {
       showNotification(payload.body, () => void openChatWindowFromNotification())
     })
 
+    trustNimiWindow(window)
     await load(window, withHashRoute(baseUrl(getRendererRoot()), '/spotlight', {
-      query: {
-        'stage-runtime': 'minimal',
-        'synced-leader': 'false',
-      },
+      query: chatWindowQuery,
     }))
 
     return window

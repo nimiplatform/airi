@@ -28,6 +28,7 @@ import { chatColumnOf, chatMagnet, chatPanelOf, chatSideOf, nearestChatContact, 
 import { clampBoundsWithinRect } from '../../../shared/utils/electron/display'
 import { focusWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { chatWindowQuery, trustNimiWindow } from '../../libs/electron/nimi-windows'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
 import { showWindowOnAllWorkspaces } from '../shared/app-icon'
@@ -638,8 +639,10 @@ export function setupFloatingChatWindow(params: {
       // resize reliably from native edges.
       resizable: false,
       webPreferences: {
-        preload: getPreloadPath(),
-        sandbox: false,
+        preload: getPreloadPath('nimi'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
       },
       ...transparentWindowConfig(),
     })
@@ -737,11 +740,9 @@ export function setupFloatingChatWindow(params: {
       await params.setupChatInvokes(target, targetContext)
       linkPlacement(target)
       settle(target)
+      trustNimiWindow(target)
       await load(target, withHashRoute(baseUrl(getRendererRoot()), '/chat-floating', {
-        query: {
-          'stage-runtime': 'minimal',
-          'synced-leader': 'false',
-        },
+        query: chatWindowQuery,
       }))
     }
     catch (error) {

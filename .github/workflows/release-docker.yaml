@@ -8,6 +8,9 @@ on:
 
 jobs:
   ghcr_build:
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.repository != 'nimiplatform/airi' ||
+      !(startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'web-v') || startsWith(github.ref_name, 'storefront-v'))
     name: Release
     runs-on: ubuntu-latest
     permissions:

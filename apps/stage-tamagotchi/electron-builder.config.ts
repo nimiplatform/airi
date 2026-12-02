@@ -3,9 +3,13 @@
 import type { Configuration } from 'electron-builder'
 
 import { execSync } from 'node:child_process'
-import { env } from 'node:process'
+import { createRequire } from 'node:module'
+import { arch, env } from 'node:process'
 
+import { Arch } from 'electron-builder'
 import { isMacOS } from 'std-env'
+
+import { macProtectedLocalResource, verifyProtectedLocalResources } from './scripts/nimi-native-resources'
 
 function hasXcode26OrAbove() {
   if (!isMacOS)
@@ -111,9 +115,14 @@ export default {
   ],
   asar: true,
   asarUnpack: [
-    '**/*.node',
+    '**/*.{node,dylib,dll}',
     '**/node_modules/@auv-js/cli-*/bin/**',
+    '**/node_modules/@nimiplatform/kit-protected-local-win32-x64/**',
   ],
+  afterPack: ({ appOutDir, arch, electronPlatformName, packager }) => {
+    if ((electronPlatformName === 'darwin' && arch === Arch.arm64) || (electronPlatformName === 'win32' && arch === Arch.x64))
+      verifyProtectedLocalResources(packager.getResourcesDir(appOutDir), electronPlatformName)
+  },
   extraResources: [
     {
       from: '../../engines/stage-tamagotchi-godot/out/${os}',
@@ -155,6 +164,7 @@ export default {
     runAfterFinish: true,
   },
   mac: {
+    extraResources: isMacOS && arch === 'arm64' ? [macProtectedLocalResource(createRequire(import.meta.url))] : [],
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     // NOTICE: Same channel rule as Windows. Keep `${arch}` here so generated metadata resolves

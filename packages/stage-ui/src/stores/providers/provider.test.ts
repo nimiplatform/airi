@@ -91,6 +91,18 @@ describe('provider store synchronization boundary', () => {
   //
   // We fixed this by keeping executable actions in the provider store and
   // placing the replicated data in an internal state-only store.
+  it('blocks legacy clients and voice discovery while Nimi owns inference', async () => {
+    vi.stubGlobal('__AIRI_NIMI_DESKTOP__', true)
+    try {
+      const store = useProviderStore()
+      await expect(store.getProviderInstance('openai')).rejects.toThrow('Nimi connection')
+      await expect(store.listProviderVoices('openai')).rejects.toThrow('Nimi connection')
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps replicated runtime data out of the executable provider store state', () => {
     const store = useProviderStore()
     const runtimeState = {

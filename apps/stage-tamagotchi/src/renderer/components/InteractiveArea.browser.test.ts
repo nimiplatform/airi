@@ -9,7 +9,6 @@ import { PiniaColada } from '@pinia/colada'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
 import { trackPendingActions } from '@proj-airi/stage-ui/libs/pinia/pending-actions'
-import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
@@ -125,7 +124,6 @@ async function renderArea(component: Component = InteractiveArea, options: { pro
     chat: useChatStore(pinia),
     chatSession: useChatSessionStore(pinia),
     chatStream: useChatStreamStore(pinia),
-    tools: useLlmToolsStore(pinia),
     stageModel: useSettingsStageModel(pinia),
     router,
     screen,
@@ -221,50 +219,15 @@ describe('interactive area synchronized state', () => {
     await page.viewport(1280, 720)
   })
 
-  it('keeps the confirmed Computer Use Full grant for the selected conversation across messages', async () => {
-    const { chat, chatSession, screen, tools } = await renderArea()
+  it('sends ordinary companion messages without tools or native approval calls', async () => {
+    const { chat, screen } = await renderArea()
     const send = vi.spyOn(chat, 'send').mockResolvedValue({ sessionId: 'session-b', messages: [] })
-    const modes = new Map<string, 'ask' | 'full'>()
-    sessionApprovalGrantInvoke.mockReset().mockImplementation(async ({ sessionId, lane, mode }: { sessionId: string, lane: 'terminal' | 'computer_use', mode?: 'ask' | 'auto' | 'full' }) => {
-      const key = `${sessionId}:${lane}`
-      if (mode === 'ask')
-        modes.set(key, 'ask')
-      else if (mode === 'full')
-        modes.set(key, 'full')
-      return modes.get(key) ?? 'ask'
-    })
-    const toolButton = screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.label' })
-    const activeButton = screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.approval-active' })
-    await toolButton.click()
-    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable')).toBeVisible()
-    await userEvent.keyboard('{Escape}')
-    tools.addTools(
-      { id: 'mcp:computer_act', type: 'function', function: { name: 'computer_act', parameters: { type: 'object' } }, execute: async () => '' },
-      { id: 'mcp:computer_observe', type: 'function', function: { name: 'computer_observe', parameters: { type: 'object' } }, execute: async () => '' },
-    )
-    await toolButton.click()
-    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable')).not.toBeInTheDocument()
-    const fullGrant = screen.getByTestId('approval-computer_use-full')
-    await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
-    await fullGrant.click()
-    await expect.element(fullGrant).toHaveAttribute('aria-checked', 'true')
-    await userEvent.keyboard('{Escape}')
-    await submitDraft(screen, 'Read the local time')
-    await expect.element(activeButton).toBeVisible()
-    await submitDraft(screen, 'Read the local time again')
-    await expect.poll(() => send.mock.calls.length).toBe(2)
-    const changes = () => sessionApprovalGrantInvoke.mock.calls.map(([input]) => input).filter(input => input.mode !== undefined)
-    expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full' }])
-    chatSession.activeSessionId = 'session-a'
-    await expect.element(toolButton).toBeVisible()
-    chatSession.activeSessionId = 'session-b'
-    await expect.element(activeButton).toBeVisible()
-    await activeButton.click()
-    await expect.element(fullGrant).toHaveAttribute('aria-checked', 'true')
-    const askGrant = screen.getByTestId('approval-computer_use-ask')
-    await askGrant.click()
-    await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
-    expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full' }, { sessionId: 'session-b', lane: 'computer_use', mode: 'ask' }])
+    await expect.element(screen.getByTestId('approval-menu-trigger')).not.toBeInTheDocument()
+    await submitDraft(screen, 'Hello')
+    await expect.poll(() => send.mock.calls.length).toBe(1)
+    expect(send.mock.calls[0][0]).toMatchObject({ text: 'Hello' })
+    expect(send.mock.calls[0][0]).not.toHaveProperty('tools')
+    expect(sessionApprovalGrantInvoke).not.toHaveBeenCalled()
   })
 
   it('centers the mobile textarea when no reply preview is visible', async () => {
@@ -622,18 +585,13 @@ describe('interactive area synchronized state', () => {
     })
   })
 
-  it('keeps the draft and offers provider settings when no chat provider is configured', async () => {
+  it('retains the desktop draft when chat is unavailable', async () => {
     const { chat, screen } = await renderArea(InteractiveArea, { providerConfigured: false })
     const send = vi.spyOn(chat, 'send')
-
     const input = await submitDraft(screen, 'Hello')
-
-    await expect.element(screen.getByText('stage.chat.provider-configuration.action')).toBeVisible()
     await expect.element(input).toHaveValue('Hello')
+    await expect.element(screen.getByText('stage.chat.provider-configuration.action')).not.toBeInTheDocument()
     expect(send).not.toHaveBeenCalled()
-
-    await screen.getByText('stage.chat.provider-configuration.action').click()
-    expect(openSettings).toHaveBeenCalledWith({ route: '/settings/providers' })
   })
 
   // ROOT CAUSE:

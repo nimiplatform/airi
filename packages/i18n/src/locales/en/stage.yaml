@@ -477,3 +477,41 @@ notifications:
       title: Renewal payment failed
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
+
+nimi:
+  voicePreview:
+    voice: Voice for reading aloud
+    modelVoice: Leave voice unspecified
+    text: Text to read aloud
+    greeting: Hello! It’s good to see you again.
+    generate: Generate voice preview
+    cancel: Cancel preview
+    recording: Character voice preview
+  disconnect: 'Disconnect from Home'
+  signOut: 'Sign out'
+  scope: 'Chat, listen, and speak with your character.'
+  connect: 'Connect to Home'
+  task: 'Task'
+  source: 'Model source'
+  connection: 'Connection'
+  search: 'Find a model'
+  model: 'Model'
+  save: 'Save model'
+  narrow: 'Search for a more specific name.'
+  conflict: 'The configuration changed. Select the model again.'
+  tasks:
+    text-generate: 'Chat'
+    audio-synthesize: 'Read aloud'
+    audio-transcribe: 'Transcribe audio'
+  routes:
+    local: 'This PC'
+    cloud: 'Cloud'
+    external: 'External service'
+  status:
+    checking: 'Checking connection'
+    signed-out: 'Sign in'
+    connected: 'Connected'
+    connecting: 'Connecting'
+    disconnected: 'Disconnected'
+    unavailable: 'Unavailable'
+    recovering: 'Reconnecting'

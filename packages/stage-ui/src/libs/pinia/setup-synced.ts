@@ -20,7 +20,7 @@ export type { LeadershipMode } from 'pinia-plugin-synced'
  * @param options Leadership policy for this renderer. Defaults to the plugin's
  * follower-preferred mode.
  */
-export function setupSynced(options: Pick<SyncedOptions, 'leadership'> = {}): { pinia: PiniaPlugin, vue: Plugin } {
+export function setupSynced(options: Pick<SyncedOptions, 'leadership' | 'namespace'> = {}): { pinia: PiniaPlugin, vue: Plugin } {
   const runtime = createSyncedPiniaPlugin({
     namespace: 'airi:stage:pinia',
     // Chat and image-generation actions can outlive the plugin's 30-second

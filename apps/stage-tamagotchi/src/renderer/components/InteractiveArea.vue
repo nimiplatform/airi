@@ -1,47 +1,34 @@
 <script setup lang="ts">
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
-import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import type { ChatDraftHandover } from '../../shared/eventa'
-import type { ApprovalGrantMode } from '../../shared/eventa/terminal-approval'
 
-import { errorMessageFrom } from '@moeru/std'
-import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
-import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { BasicTextarea, DropdownMenu, GhostButton } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
+import { BasicTextarea, GhostButton } from '@proj-airi/ui'
+import { until, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import ApprovalGrantModePicker from './approval-grant-mode-picker.vue'
 import JournalToolCallBlock from './chat-tool-renderers/journal-tool-call-block.vue'
 import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 
-import { electronAuthStartLogin, electronOpenSettings } from '../../shared/eventa'
-import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
-import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
-import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
-import { matchesMcpToolId } from '../utils/mcp-tool-id'
-import { computerUseReadImageToolCallWidget } from './chat-tool-renderers/computer-use-read-image-tool-call-widget'
-import { computerUseToolCallWidget } from './chat-tool-renderers/computer-use/widget'
 import { weatherToolCallWidget } from './chat-tool-renderers/weather-tool-call-widget'
 
 const props = withDefaults(defineProps<{
@@ -148,86 +135,6 @@ const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { activeCard, activeCardId } = storeToRefs(airiCardStore)
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
 const { t } = useI18n()
-const openSettings = useElectronEventaInvoke(electronOpenSettings)
-const startLogin = useElectronEventaInvoke(electronAuthStartLogin)
-const setSessionApprovalGrant = useElectronEventaInvoke(sessionApprovalGrant)
-const tools = useLlmToolsStore()
-const desktopAvailable = computed(() => {
-  const toolIds = tools.tools.map(tool => tool.id)
-  return toolIds.some(id => matchesMcpToolId(id, 'computer_observe'))
-    && toolIds.some(id => matchesMcpToolId(id, 'computer_act'))
-})
-function parseGrantMode(value: unknown): ApprovalGrantMode {
-  return value === 'full' || value === 'auto' || value === 'ask' ? value : 'ask'
-}
-
-const { state: commandGrantMode, executeImmediate: refreshCommandGrant, isLoading: loadingCommandGrant } = useAsyncState(
-  async (sessionId: string) => {
-    if (!sessionId)
-      return 'ask' satisfies ApprovalGrantMode
-    return parseGrantMode(await setSessionApprovalGrant({ sessionId, lane: 'terminal' }))
-  },
-  'ask' satisfies ApprovalGrantMode,
-  { immediate: false },
-)
-const { state: computerUseGrantMode, executeImmediate: refreshComputerUseGrant, isLoading: loadingComputerUseGrant } = useAsyncState(
-  async (sessionId: string) => {
-    if (!sessionId)
-      return 'ask' satisfies ApprovalGrantMode
-    return parseGrantMode(await setSessionApprovalGrant({ sessionId, lane: 'computer_use' }))
-  },
-  'ask' satisfies ApprovalGrantMode,
-  { immediate: false },
-)
-const approvalMenuActive = computed(() => commandGrantMode.value !== 'ask' || computerUseGrantMode.value !== 'ask')
-const loadingApproval = computed(() => loadingCommandGrant.value || loadingComputerUseGrant.value)
-const changingApprovalLane = ref<'terminal' | 'computer_use' | null>(null)
-const approvalError = ref('')
-watch(activeSessionId, (sessionId) => {
-  approvalError.value = ''
-  void refreshCommandGrant(sessionId)
-  void refreshComputerUseGrant(sessionId)
-}, { immediate: true })
-
-async function refreshApproval(sessionId: string | undefined) {
-  if (!sessionId)
-    return
-  await Promise.all([
-    refreshCommandGrant(sessionId),
-    refreshComputerUseGrant(sessionId),
-  ])
-}
-
-async function changeApprovalGrant(lane: 'terminal' | 'computer_use', mode: ApprovalGrantMode) {
-  const sessionId = activeSessionId.value
-  if (!sessionId) {
-    approvalError.value = t('tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable')
-    return
-  }
-  if (changingApprovalLane.value || loadingApproval.value)
-    return
-  changingApprovalLane.value = lane
-  approvalError.value = ''
-  try {
-    const result = await setSessionApprovalGrant({ sessionId, lane, mode })
-    if (typeof result === 'object' && result !== null && 'unavailableReason' in result) {
-      const message = result.unavailableReason === 'workspace_unavailable'
-        ? 'approval-command-auto-unavailable'
-        : result.unavailableReason === 'foreground_unavailable'
-          ? 'approval-computer-use-auto-foreground-unavailable'
-          : 'approval-computer-use-auto-foreground-denied'
-      approvalError.value = t(`tamagotchi.stage.chat-window.computer-tools.${message}`)
-    }
-  }
-  catch (error) {
-    approvalError.value = errorMessageFrom(error) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
-  }
-  finally {
-    changingApprovalLane.value = null
-    await refreshApproval(activeSessionId.value)
-  }
-}
-
 const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
   send: submission => chatStore.send({
@@ -239,7 +146,6 @@ const composer = useChatComposer<ChatImageAttachment>({
       data: attachment.data,
       mimeType: attachment.mimeType,
     })),
-    tools: artistryToolReferences,
   }),
 })
 const {
@@ -264,8 +170,6 @@ const toolCallRenderers = {
 } satisfies ChatToolCallRendererRegistry
 const toolCallWidgets = {
   [WEATHER_TOOL_NAME]: weatherToolCallWidget,
-  [COMPUTER_USE_TOOL_NAME]: computerUseToolCallWidget,
-  [COMPUTER_USE_READ_IMAGE_TOOL_NAME]: computerUseReadImageToolCallWidget,
 } satisfies ChatToolCallWidgetRegistry
 const {
   trackChatMessageDeleted,
@@ -396,26 +300,9 @@ async function handleRetryMessage(index: number) {
   await chatStore.retry({
     sessionId: chatSession.activeSessionId,
     index,
-    tools: widgetToolReferences,
   })
   trackChatMessageRetried({
     source: 'history',
-  })
-}
-
-/**
- * Triggering workflow: {@link ChatHistory} `toolCallRerun` -> handleToolCallRerun
- * -> chatStore.rerunToolCall for the selected invocation in this message.
- */
-async function handleToolCallRerun(payload: ChatToolCallRerunEvent) {
-  await chatStore.rerunToolCall({
-    sessionId: chatSession.activeSessionId,
-    messageId: payload.message.id,
-    index: payload.index,
-    toolCallId: payload.toolCallId,
-    invocationId: payload.invocationId,
-    toolName: payload.toolName,
-    args: payload.args,
   })
 }
 
@@ -522,7 +409,6 @@ defineExpose({
         @delete-message="handleDeleteMessage"
         @reply-message="handleReplyMessage"
         @retry-message="handleRetryMessage($event.index)"
-        @tool-call-rerun="handleToolCallRerun"
       />
     </template>
 
@@ -544,13 +430,7 @@ defineExpose({
           <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
         </button>
       </Transition>
-      <ChatProviderSetupCallout
-        v-if="!chatReady"
-        :class="['mx-2 mb-1']"
-        @configure="openSettings({ route: '/settings/providers' })"
-        @sign-in="startLogin()"
-      />
-      <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-2 mb-1']" />
+      <ChatArchivedSessionCallout v-if="chatArchived" :class="['mx-2 mb-1']" />
       <div
         ref="message-composer"
         :class="[
@@ -664,52 +544,6 @@ defineExpose({
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
           </GhostButton>
-          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event && refreshApproval(activeSessionId)">
-            <template #trigger>
-              <GhostButton
-                size="unset"
-                data-testid="approval-menu-trigger"
-                :class="['size-9']"
-                :active="approvalMenuActive"
-                :aria-label="approvalMenuActive ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
-                :title="approvalMenuActive ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
-              >
-                <span :class="['i-solar:monitor-bold-duotone size-5 shrink-0']" />
-              </GhostButton>
-            </template>
-            <p v-if="!desktopAvailable" :class="['px-2 py-1.5 text-xs text-neutral-500 dark:text-neutral-400']">
-              {{ t('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable') }}
-            </p>
-            <p :class="['px-2 pt-1.5 text-xs text-neutral-500 font-semibold tracking-wide uppercase dark:text-neutral-400']">
-              {{ t('tamagotchi.stage.chat-window.computer-tools.approval-section') }}
-            </p>
-            <div :class="['flex flex-col gap-1.5 px-2 py-1.5']">
-              <p :class="['text-sm text-neutral-800 font-medium dark:text-neutral-100']">
-                {{ t('tamagotchi.stage.chat-window.computer-tools.approval-command') }}
-              </p>
-              <ApprovalGrantModePicker
-                lane="terminal"
-                :model-value="commandGrantMode"
-                :disabled="changingApprovalLane === 'terminal' || loadingApproval"
-                @update:model-value="changeApprovalGrant('terminal', $event)"
-              />
-            </div>
-            <div :class="['flex flex-col gap-1.5 px-2 py-1.5']">
-              <p :class="['text-sm text-neutral-800 font-medium dark:text-neutral-100']">
-                {{ t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use') }}
-              </p>
-              <ApprovalGrantModePicker
-                lane="computer_use"
-                :model-value="computerUseGrantMode"
-                :disabled="changingApprovalLane === 'computer_use' || loadingApproval"
-                @update:model-value="changeApprovalGrant('computer_use', $event)"
-              />
-            </div>
-            <p v-if="approvalError" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">
-              {{ approvalError }}
-            </p>
-          </DropdownMenu>
-
           <!-- The voice control shows its recording status here, so the composer keeps its height. -->
           <div ref="voice-status" :class="['min-w-0 flex flex-1 items-center px-1']" />
           <div :class="['flex shrink-0 items-center gap-1']">
@@ -720,12 +554,10 @@ defineExpose({
               :attachment-element="voiceAttachment"
               :session-id="activeSessionId"
               :reply-to-message-id="replyTarget?.message.id"
-              :tools="artistryToolReferences"
               @recording-change="voiceActive = $event"
               @pending-change="voicePending = $event"
               @sent="composer.clearReply()"
               @submit="handleSend"
-              @configure="route => openSettings({ route })"
             />
             <GhostButton
               v-if="showStopAction"
@@ -743,7 +575,7 @@ defineExpose({
             <ChatSendButton
               v-else
               v-model:send-mode="sendMode"
-              :disabled="voiceActive || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
+              :disabled="!chatReady || voiceActive || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
               :button-class="[
                 'size-9 rounded-full bg-primary-500 text-white',
                 'hover:bg-primary-600 disabled:pointer-events-none disabled:bg-neutral-200 disabled:text-neutral-400 dark:disabled:bg-neutral-700 dark:disabled:text-neutral-500 motion-reduce:transition-none',

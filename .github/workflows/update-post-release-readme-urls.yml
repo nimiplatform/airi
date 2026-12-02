@@ -22,7 +22,11 @@ concurrency:
 jobs:
   update:
     # Keep prereleases from replacing the stable README download buttons.
-    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.release.prerelease &&
+      (github.repository != 'nimiplatform/airi' ||
+      !(startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'web-v') || startsWith(github.event.release.tag_name, 'storefront-v'))))
     runs-on: ubuntu-latest
     env:
       README_BRANCH: automation/update-readme-release-links

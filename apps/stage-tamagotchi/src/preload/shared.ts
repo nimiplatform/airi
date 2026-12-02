@@ -1,49 +1,27 @@
-import type { ElectronWindow } from '@proj-airi/stage-shared'
-
-import { contextIsolated, platform } from 'node:process'
-
-import { electronAPI } from '@electron-toolkit/preload'
 import { contextBridge, ipcRenderer } from 'electron'
 
 export function expose() {
-  // TODO: once we refactored eventa to support window-namespaced contexts,
-  // we can remove the setMaxListeners call below since eventa will be able to dispatch and
-  // manage events within eventa's context system.
   ipcRenderer.setMaxListeners(0)
-
-  // Use `contextBridge` APIs to expose Electron APIs to
-  // renderer only if context isolation is enabled, otherwise
-  // just add to the DOM global.
-  if (contextIsolated) {
-    try {
-      contextBridge.exposeInMainWorld('electron', electronAPI)
-      contextBridge.exposeInMainWorld('platform', platform)
-    }
-    catch (error) {
-      console.error(error)
-    }
-  }
-  else {
-    window.electron = electronAPI
-    window.platform = platform
-  }
-}
-
-export function exposeWithCustomAPI<CustomAPI>(customAPI: CustomAPI) {
-  expose()
-
-  // Use `contextBridge` APIs to expose Electron APIs to
-  // renderer only if context isolation is enabled, otherwise
-  // just add to the DOM global.
-  if (contextIsolated) {
-    try {
-      contextBridge.exposeInMainWorld('api', customAPI)
-    }
-    catch (error) {
-      console.error(error)
-    }
-  }
-  else {
-    (window as ElectronWindow<CustomAPI>).api = customAPI
-  }
+  // Electron passes the operating system through a sandboxed preload argument.
+  // eslint-disable-next-line node/prefer-global/process
+  contextBridge.exposeInMainWorld('platform', process.platform)
+  // AIRI's Eventa adapter uses just these two channels. Keep the native IPC event and process environment in the preload.
+  contextBridge.exposeInMainWorld('electron', {
+    ipcRenderer: {
+      send(channel: string, payload: unknown) {
+        if (channel !== 'eventa-message')
+          throw new TypeError('Unknown AIRI message channel.')
+        ipcRenderer.send(channel, payload)
+      },
+      on(channel: string, receive: (event: undefined, payload: unknown) => void) {
+        if (channel !== 'eventa-message' && channel !== 'eventa-error')
+          throw new TypeError('Unknown AIRI event channel.')
+        const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => receive(undefined, payload)
+        ipcRenderer.on(channel, listener)
+        return () => {
+          ipcRenderer.removeListener(channel, listener)
+        }
+      },
+    },
+  })
 }

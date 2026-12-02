@@ -2,9 +2,7 @@ import type { BrowserWindow } from 'electron'
 
 import type { FullscreenMode, FullscreenSurfaceId } from '../shared/eventa'
 import type { FileLoggerHandle } from './app/file-logger'
-import type { ComputerUseApprovalRequest } from './services/airi/computer-use/requests'
 import type { AutoUpdater } from './services/electron/auto-updater'
-import type { ChatWindowManager } from './windows/chat'
 import type { SettingsWindowManager } from './windows/settings'
 import type { FullscreenPlace } from './windows/shared/fullscreen'
 import type { WorkspaceWindowManager } from './windows/workspace'
@@ -21,10 +19,8 @@ import { Format, LogLevel, setGlobalFormat, setGlobalHookPostLog, setGlobalLogLe
 import { defineInvokeHandler } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { hasSelectedScreenCaptureSource, initScreenCaptureForMain } from '@proj-airi/electron-screen-capture/main'
-import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
-import { ExtensionHost } from '@proj-airi/plugin-sdk/plugin-host'
 import { isEnvTruthy } from '@proj-airi/stage-shared'
-import { app, ipcMain, protocol, session } from 'electron'
+import { app, ipcMain, protocol, session, webContents } from 'electron'
 import { createLoggLogger, injeca } from 'injeca'
 import { isLinux } from 'std-env'
 
@@ -37,33 +33,20 @@ import { nullFileLoggerHandle, setupFileLogger } from './app/file-logger'
 import { resolveIsWayland } from './app/ozone'
 import { installSingleInstanceGuard } from './app/single-instance'
 import { trustSystemCACertificates } from './app/system-ca'
-import { createArtistryConfig } from './configs/artistry'
 import { createGlobalAppConfig } from './configs/global'
 import { createIOTraceHubConfig } from './configs/io-trace-hub'
 import { createIOTraceRecordingConfig } from './configs/io-trace-recording'
 import { emitAppBeforeQuit, emitAppWindowAllClosed } from './libs/bootkit/lifecycle'
 import { getRendererRoot, setElectronMainDirname } from './libs/electron/location'
+import { isTrustedNimiRenderer, nimiRendererUrls, resetNimiWindows } from './libs/electron/nimi-windows'
 import { createI18n } from './libs/i18n'
-import { setupAppleSpeechTranscriptionService } from './services/airi/apple-speech-transcription'
-import { setupAppleVisionService } from './services/airi/apple-vision'
 import { setupServerChannel } from './services/airi/channel-server'
-import { setupComputerUse } from './services/airi/computer-use'
-import { PendingActionManager } from './services/airi/computer-use/action-manager'
-import { setupChatRequests } from './services/airi/computer-use/requests'
 import { setupGodotStageManager } from './services/airi/godot-stage'
-import { setupHomeAssistant } from './services/airi/home-assistant'
-import { setupBuiltInServer } from './services/airi/http-server'
 import { IOTraceHub } from './services/airi/io-trace-hub'
 import { registerIOTraceHub } from './services/airi/io-trace-hub/register'
 import { IOTraceRecordingService } from './services/airi/io-trace-recording'
 import { recordHubRecords } from './services/airi/io-trace-recording/hub'
-import { setupMcpManager } from './services/airi/mcp-servers'
-import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-client'
-import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
-import { setupExtensionHost } from './services/airi/plugins'
-import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
-import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
-import { isExternallyUpdatedInstall, setupAutoUpdater } from './services/electron/auto-updater'
+import { setupAutoUpdater } from './services/electron/auto-updater'
 import { setupSherpawModelAssetsProtocol } from './services/electron/bundled-sherpaw-assets'
 import { setupGlobalShortcutService } from './services/electron/global-shortcut'
 import { setupPermissionHandlers } from './services/electron/media-permissions'
@@ -74,7 +57,6 @@ import { setupBeatSync } from './windows/beat-sync'
 import { setupCaptionWindowManager } from './windows/caption'
 import { setupChatWindowManager } from './windows/chat'
 import { setupControlsMenuWindowManager } from './windows/controls-menu'
-import { isDesktopOverlayEnabled, setupDesktopOverlayWindow } from './windows/desktop-overlay'
 import { setupDevtoolsWindow } from './windows/devtools'
 import { setupEditorWindowManager } from './windows/editor'
 import { setupInlayWindowReusable } from './windows/inlay'
@@ -84,7 +66,6 @@ import { setupOnboardingWindowManager } from './windows/onboarding'
 import { setupSettingsWindowReusableFunc } from './windows/settings'
 import { moveFullscreen } from './windows/shared/fullscreen'
 import { setupSpotlightWindowManager } from './windows/spotlight'
-import { setupTerminalApprovalWindow } from './windows/terminal-approval'
 import { setupWidgetsWindowManager } from './windows/widgets'
 import { setupWorkspaceWindowManager } from './windows/workspace'
 
@@ -101,11 +82,6 @@ trustSystemCACertificates()
 
 const log = useLogg('main').useGlobalConfig()
 
-const appUserDataPath = env.APP_USER_DATA_PATH?.trim()
-if (appUserDataPath) {
-  app.setPath('userData', appUserDataPath)
-}
-
 // The config and the error reports start after the user data path is final, because both store files under it.
 // The SDK must start before the app is ready, so that it can start the Electron crash reporter.
 const globalAppConfig = createGlobalAppConfig()
@@ -119,7 +95,10 @@ if (isEnvTruthy(import.meta.env.VITE_ENABLE_ANALYTICS))
 // merges sentry-ipc so both custom schemes and error reports work.
 // Source: https://github.com/moeru-ai/airi/issues/3574
 // Removal condition: upstream Electron preserves privileged scheme registrations across multiple calls.
-protocol.registerSchemesAsPrivileged([{
+// The launcher has bound the supervised profile. Register schemes before Electron becomes ready.
+// eslint-disable-next-line antfu/no-top-level-await
+const { NIMI_ELECTRON_APP_ASSET_PROTOCOL_REGISTRATION, registerNimiElectronAppBridge } = await import('@nimiplatform/kit/shell/electron/main')
+protocol.registerSchemesAsPrivileged([NIMI_ELECTRON_APP_ASSET_PROTOCOL_REGISTRATION, {
   scheme: 'airi-model',
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
 }, {
@@ -189,12 +168,11 @@ if (isLinux) {
 // Dev runs use the Electron default icon, so replace it with a marked dev icon.
 if (is.dev)
   app.dock?.setIcon(devIcon)
-electronApp.setAppUserModelId('ai.moeru.airi')
+electronApp.setAppUserModelId('ai.nimi.apps.io.github.nimiplatform.airi')
 
 // Track the real user-facing AIRI window because the process also owns hidden utility windows.
 // The second-instance handler should restore the main UI instead of accidentally surfacing internals.
 let userFacingMainWindow: BrowserWindow | undefined
-let chatWindowManager: ChatWindowManager | undefined
 let settingsWindowManager: SettingsWindowManager | undefined
 let workspaceWindowManager: WorkspaceWindowManager | undefined
 /** The fullscreen mode that the user chose, as the main window page reports it. */
@@ -205,7 +183,6 @@ let openFullscreenInMainWindow: ((surface: FullscreenSurfaceId, route?: string) 
 let mainWindowPlace: FullscreenPlace | undefined
 /** Keeps the main window above the others, for the window of the `multi-window` mode that covers the screen under it. */
 let keepMainWindowAbove: ((above: boolean) => void) | undefined
-let extensionManagementWebContentsId: number | undefined
 
 /** Opens settings where the fullscreen mode says: in the main window, in the window of the `multi-window` mode, or in the settings window. */
 async function openSettings(route?: string) {
@@ -256,15 +233,6 @@ async function openFullscreenChat() {
     openFullscreenInMainWindow?.('chat')
 }
 
-/** Lets only the window that shows the settings interface manage extensions, until that window closes. */
-function trackExtensionManagementWindow(window: BrowserWindow) {
-  const webContentsId = window.webContents.id
-  extensionManagementWebContentsId = webContentsId
-  onWindowClosed(window, () => {
-    if (extensionManagementWebContentsId === webContentsId)
-      extensionManagementWebContentsId = undefined
-  })
-}
 const shouldStartMainProcess = installSingleInstanceGuard({ app, getWindow: () => userFacingMainWindow })
 
 if (shouldStartMainProcess) {
@@ -278,6 +246,22 @@ app.whenReady().then(async () => {
   if (!shouldStartMainProcess) {
     return
   }
+
+  const bridge = registerNimiElectronAppBridge({
+    appId: 'io.github.nimiplatform.airi',
+    allowedRendererUrls: nimiRendererUrls(),
+    assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
+    ipcMain: {
+      handle: (channel, handler) => ipcMain.handle(channel, (event, payload) => {
+        if (!isTrustedNimiRenderer(event))
+          throw new Error('Nimi is available only in AIRI’s own stage and chat windows.')
+        return handler(event, payload)
+      }),
+      removeHandler: channel => ipcMain.removeHandler(channel),
+    },
+    onSessionInvalidated: resetNimiWindows,
+  })
+  app.once('will-quit', () => bridge.unregister())
 
   setupSherpawModelAssetsProtocol(getRendererRoot)
   setupSherpawModelAssets(createContext(ipcMain).context)
@@ -298,14 +282,13 @@ app.whenReady().then(async () => {
   injeca.getContainer().logging = true
 
   const appConfig = injeca.provide('configs:app', () => globalAppConfig)
-  const artistryConfig = injeca.provide('configs:artistry', () => createArtistryConfig())
   const ioTraceRecordingConfig = injeca.provide('configs:io-trace-recording', () => createIOTraceRecordingConfig())
   const ioTraceHubConfig = injeca.provide('configs:io-trace-hub', () => createIOTraceHubConfig())
   const electronApp = injeca.provide('host:electron:app', () => app)
   const autoUpdater = injeca.provide('services:auto-updater', {
     dependsOn: { appConfig },
     build: ({ dependsOn }) => setupAutoUpdater({
-      enabled: !isExternallyUpdatedInstall(),
+      enabled: false,
       getStoredUpdateLane: () => dependsOn.appConfig.get()?.updateChannel,
       setStoredUpdateLane: (lane) => {
         const currentConfig = dependsOn.appConfig.get()
@@ -329,64 +312,8 @@ app.whenReady().then(async () => {
     build: async ({ on }) => setupServerChannel({ on }),
   })
 
-  const airiHttpServer = injeca.provide('modules:airi-http-server', {
-    build: async () => setupBuiltInServer({ servers: [] }),
-  })
-
   const godotStageManager = injeca.provide('modules:godot-stage-manager', {
     build: async () => setupGodotStageManager(),
-  })
-
-  const appleSpeechTranscription = injeca.provide('modules:apple-speech-transcription', {
-    build: ({ on }) => setupAppleSpeechTranscriptionService({ on }),
-  })
-
-  const appleVision = injeca.provide('modules:apple-vision', {
-    build: ({ on }) => setupAppleVisionService({ on }),
-  })
-
-  const pendingActions = injeca.provide('services:pending-actions', () => new PendingActionManager())
-  const terminalApproval = injeca.provide('windows:terminal-approval', {
-    dependsOn: { actions: pendingActions, i18n, serverChannel },
-    build: ({ dependsOn }) => setupTerminalApprovalWindow(dependsOn),
-  })
-  const approvalDispatch: { presentComputerUse?: (request: ComputerUseApprovalRequest, signal?: AbortSignal) => Promise<boolean> } = {}
-  const computerUse = injeca.provide('services:computer-use', {
-    dependsOn: { pendingActions },
-    build: ({ dependsOn }) => {
-      const { context } = createContext(ipcMain)
-      return setupComputerUse(context, { actionManager: dependsOn.pendingActions })
-    },
-  })
-  const mcpManager = injeca.provide('modules:mcp-manager', {
-    dependsOn: { pendingActions, computerUse, terminalApproval },
-    build: async ({ dependsOn }) => {
-      const manager = await setupMcpManager({
-        actions: dependsOn.pendingActions,
-        present: dependsOn.terminalApproval.present,
-        presentComputerUse: (request, signal) => approvalDispatch.presentComputerUse?.(request, signal) ?? Promise.resolve(false),
-        executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
-        notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
-        reviewAuto: reviewAutoApproval(() => userFacingMainWindow?.webContents),
-      })
-      return manager
-    },
-  })
-  const approvalGrantHandlers = injeca.provide('services:approval-grant-handlers', {
-    dependsOn: { i18n, mcpManager, pendingActions, terminalApproval },
-    build: ({ dependsOn }) => {
-      const { context } = createContext(ipcMain)
-      const handlers = setupChatRequests(context, dependsOn.pendingActions, {
-        getRuntime: () => userFacingMainWindow?.webContents,
-        isChatWindow: window => chatWindowManager?.owns(window) === true,
-        i18n: dependsOn.i18n,
-        presentConfirmation: dependsOn.terminalApproval.confirm,
-        readCommandWorkspace: dependsOn.mcpManager.readBundledTerminalCwd,
-        readForegroundApp: dependsOn.mcpManager.readBundledForeground,
-      })
-      approvalDispatch.presentComputerUse = handlers.presentComputerUse
-      return handlers
-    },
   })
 
   const ioTraceHub = injeca.provide('services:io-trace-hub', {
@@ -439,28 +366,6 @@ app.whenReady().then(async () => {
     build: ({ dependsOn }) => setupWidgetsWindowManager(dependsOn),
   })
 
-  const extensionHost = injeca.provide('modules:extension-host', () => new ExtensionHost({ airiVersion: app.getVersion(), runtime: 'electron' }))
-  const builtInExtensionKits = injeca.provide('modules:extension-host:built-in-kits', {
-    dependsOn: { host: extensionHost, widgetsManager },
-    build: ({ dependsOn, on }) => {
-      const kits = createBuiltInExtensionKits(dependsOn)
-      on('stop', () => kits.dispose())
-      return kits
-    },
-  })
-  const pluginHost = injeca.provide('modules:plugin-host', {
-    dependsOn: { serverChannel, host: extensionHost, kits: builtInExtensionKits },
-    build: async ({ dependsOn, on }) => {
-      const service = await setupExtensionHost({
-        ...dependsOn,
-        getExtensionManagementWebContentsId: () => extensionManagementWebContentsId,
-      })
-      // Extensions stop here, before the built-in Kits unit that this unit depends on.
-      on('stop', () => service.dispose())
-      return service
-    },
-  })
-
   const globalShortcut = injeca.provide('services:global-shortcut', () => setupGlobalShortcutService())
 
   // Beat Sync uses a background renderer because Web Audio processing needs a DOM runtime.
@@ -488,8 +393,8 @@ app.whenReady().then(async () => {
   })
 
   const chatWindow = injeca.provide('windows:chat', {
-    dependsOn: { widgetsManager, serverChannel, mcpManager, i18n },
-    build: ({ dependsOn }) => chatWindowManager = setupChatWindowManager({
+    dependsOn: { widgetsManager, serverChannel, i18n },
+    build: ({ dependsOn }) => setupChatWindowManager({
       ...dependsOn,
       getMainWindow: () => userFacingMainWindow,
       // NOTICE:
@@ -513,12 +418,11 @@ app.whenReady().then(async () => {
   })
 
   const settingsWindow = injeca.provide('windows:settings', {
-    dependsOn: { widgetsManager, beatSync, autoUpdater, devtoolsWindow: devtoolsMarkdownStressWindow, editorWindow, serverChannel, godotStageManager, mcpManager, i18n, globalShortcut, spotlightWindow, ioTraceRecording },
+    dependsOn: { widgetsManager, beatSync, autoUpdater, devtoolsWindow: devtoolsMarkdownStressWindow, editorWindow, serverChannel, godotStageManager, i18n, globalShortcut, spotlightWindow, ioTraceRecording },
     build: async ({ dependsOn }) => {
       settingsWindowManager = setupSettingsWindowReusableFunc({
         ...dependsOn,
         getMainWindow: () => userFacingMainWindow,
-        onWindowCreated: trackExtensionManagementWindow,
       })
       // Every settings entry point asks this manager, so the fullscreen mode decides here where settings open.
       return { ...settingsWindowManager, openWindow: openSettings }
@@ -526,14 +430,13 @@ app.whenReady().then(async () => {
   })
 
   const workspaceWindow = injeca.provide('windows:workspace', {
-    dependsOn: { chatWindow, widgetsManager, autoUpdater, devtoolsWindow: devtoolsMarkdownStressWindow, editorWindow, serverChannel, godotStageManager, mcpManager, i18n, globalShortcut, spotlightWindow, ioTraceRecording },
+    dependsOn: { chatWindow, widgetsManager, autoUpdater, devtoolsWindow: devtoolsMarkdownStressWindow, editorWindow, serverChannel, godotStageManager, i18n, globalShortcut, spotlightWindow, ioTraceRecording },
     build: ({ dependsOn }) => {
       workspaceWindowManager = setupWorkspaceWindowManager({
         ...dependsOn,
         getMainWindow: () => userFacingMainWindow,
         isActive: () => fullscreenMode === 'multi-window',
         openSettings,
-        onWindowCreated: trackExtensionManagementWindow,
         // The window covers the screen, so the main window stays above it and the character stays in view.
         onOpenChange: open => keepMainWindowAbove?.(open),
       })
@@ -555,7 +458,7 @@ app.whenReady().then(async () => {
   })
 
   const mainWindow = injeca.provide('windows:main', {
-    dependsOn: { controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
+    dependsOn: { controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, i18n, onboardingWindowManager, inlayWindow, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
     build: async ({ dependsOn }) => setupMainWindow({
       ...dependsOn,
       onWindowCreated: (window) => {
@@ -563,16 +466,6 @@ app.whenReady().then(async () => {
       },
       onFullscreenOpener: (open) => {
         openFullscreenInMainWindow = open
-      },
-      // The plugin host lets only the settings interface manage extensions. Settings show in the fullscreen mode of
-      // the main window, so while it lasts, that interface is the main window.
-      // Settings can already show in another window when the main window leaves the mode. That window keeps the role.
-      onFullscreenChange: (active) => {
-        const mainWindowId = userFacingMainWindow?.webContents.id
-        if (active)
-          extensionManagementWebContentsId = mainWindowId
-        else if (extensionManagementWebContentsId === mainWindowId)
-          extensionManagementWebContentsId = undefined
       },
       onKeepAbove: (keepAbove) => {
         keepMainWindowAbove = keepAbove
@@ -595,31 +488,9 @@ app.whenReady().then(async () => {
     build: async ({ dependsOn }) => setupCaptionWindowManager(dependsOn),
   })
 
-  const tray = injeca.provide('app:tray', {
-    dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig, terminalApproval },
+  injeca.provide('app:tray', {
+    dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig },
     build: async ({ dependsOn }) => setupTray(dependsOn),
-  })
-
-  // Desktop grounding overlay — gated by AIRI_DESKTOP_OVERLAY=1
-  // injeca.start() builds every registered service, so the overlay needs no consumer.
-  if (isDesktopOverlayEnabled()) {
-    injeca.provide('windows:desktop-overlay', {
-      dependsOn: { mcpManager, serverChannel, i18n },
-      build: async ({ dependsOn }) => setupDesktopOverlayWindow(dependsOn),
-    })
-  }
-
-  injeca.invoke({
-    dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
-    callback: async (deps) => {
-      const { context } = createContext(ipcMain)
-      setupHomeAssistant(context)
-      await setupArtistryBridge({
-        widgetsManager: deps.widgetsWindow,
-        context,
-        artistryConfig: deps.artistryConfig,
-      })
-    },
   })
 
   // The update launcher keeps a new bundle only after it reports healthy, and rolls it back otherwise. The updater service

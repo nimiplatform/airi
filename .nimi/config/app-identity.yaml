@@ -1,0 +1,8 @@
+app_id: io.github.nimiplatform.airi
+display_name: AIRI
+version: 0.15.5
+npm_package_name: "@proj-airi/root"
+cargo_package_name: proj-airi-root-shell
+native_bundle_identifier: ai.nimi.apps.io.github.nimiplatform.airi
+package_author: Moeru AI Project AIRI Team <airi@moeru.ai> (https://github.com/moeru-ai)
+identity_role: scaffold-generated-authoring-input

@@ -8,13 +8,14 @@ import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { useTimeoutFn, whenever } from '@vueuse/core'
 import { delay } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, hasInjectionContext, inject, ref, watch } from 'vue'
 
 import { client } from '../composables/api'
 import { useBreakpoints } from '../composables/use-breakpoints'
 import { triggerSignIn } from '../libs/auth'
 import { authClient, requestAuthSession } from '../libs/auth-client'
 import { refreshAccessToken, revokeRefreshToken, TokenRefreshError } from '../libs/auth-oidc'
+import { nimiChatSpaceKey } from '../libs/nimi-chat-space'
 import { SERVER_URL } from '../libs/server'
 
 /**
@@ -115,7 +116,9 @@ export const useAuthStore = defineStore('auth', () => {
   // — without this we'd be back to relying on cross-site session cookies.
   const idToken = ref<string | null>(null)
   const isAuthenticated = computed(() => !!user.value && !!session.value)
-  const userId = computed(() => user.value?.id ?? 'local')
+  const chatSpace = hasInjectionContext() ? inject(nimiChatSpaceKey, undefined) : undefined
+  const userId = computed(() => chatSpace ? `nimi:${chatSpace}` : user.value?.id ?? 'local')
+  const canSyncAiriChats = computed(() => !chatSpace && userId.value !== 'local')
 
   // --- OIDC token refresh state ---
   const oidcClientId = ref<string | null>(null)
@@ -664,6 +667,7 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user,
     userId,
+    canSyncAiriChats,
     session,
     token,
     refreshToken,

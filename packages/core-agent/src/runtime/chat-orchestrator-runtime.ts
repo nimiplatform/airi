@@ -124,7 +124,12 @@ export type ChatAttachment
     } & ({ data: string, url?: never } | { url: string, data?: never }))
 
 /** Options accepted by the chat orchestrator runtime for one user send. */
-export interface ChatOrchestratorSendOptions {
+export type ChatOrchestratorSendOptions = ChatSendSettings & (
+  | { chatProvider: GenerationProvider, streamConversation?: never }
+  | { streamConversation: (conversation: Conversation, options: StreamOptions) => Promise<void>, chatProvider?: never }
+)
+
+interface ChatSendSettings {
   /** Identity captured with chatProvider. Omission selects the active provider when the request is enqueued. */
   providerId?: string
   /** Model capabilities captured before the request enters its session queue. */
@@ -143,8 +148,6 @@ export interface ChatOrchestratorSendOptions {
   signal?: AbortSignal
   /** Provider model identifier used for the outbound LLM request. */
   model: string
-  /** Concrete chat provider implementation selected by the caller. */
-  chatProvider: GenerationProvider
   /** Provider-specific request options, currently used for headers. */
   providerConfig?: Record<string, unknown>
   /** Attachments appended to the user message content parts. */
@@ -1117,7 +1120,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       })
 
       const resolveOwnerStep = options.resolveStep
-      await waitForProvider(deps.llm.stream(options.model, options.chatProvider, context, {
+      const streamConversation = options.streamConversation ?? ((conversation: Conversation, settings: StreamOptions) =>
+        deps.llm.stream(options.model, options.chatProvider, conversation, settings))
+      await waitForProvider(streamConversation(context, {
         headers,
         providerId: activeProvider,
         // A resolved prompt replaces the composed system message, so it must carry the same supplement.

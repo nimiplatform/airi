@@ -1,3 +1,7 @@
+import type { GenerateText } from '@proj-airi/agents'
+
+import { prepareNimiChat } from '../libs/nimi-chat'
+import { isNimiSession } from '../libs/nimi-session'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
 import { useHearingStore } from '../stores/modules/hearing'
 import { useTextGeneration } from './text-generation'
@@ -17,11 +21,28 @@ export function useVoiceTextModel() {
   const hearing = useHearingStore()
   const { generateText } = useTextGeneration()
 
-  function select(): { providerId: string, model: string } | undefined {
+  async function select(signal: AbortSignal) {
+    if (isNimiSession()) {
+      const chat = await prepareNimiChat(signal)
+      const generate: GenerateText = async (conversation, abortSignal, tools) => {
+        if (tools?.length)
+          throw new Error('Voice transcription tasks cannot run tools.')
+        let reply = ''
+        await chat.streamConversation(conversation, {
+          abortSignal,
+          onStreamEvent(event) {
+            if (event.type === 'text-delta')
+              reply += event.text
+          },
+        })
+        return reply
+      }
+      return { model: chat.model, providerId: chat.providerId, generate }
+    }
     const providerId = hearing.rephraseProvider || consciousness.activeProvider
     const model = hearing.rephraseProvider ? hearing.rephraseModel : consciousness.activeModel
-    return providerId && model ? { providerId, model } : undefined
+    return providerId && model ? { providerId, model, generate: generateText({ providerId, model }) } : undefined
   }
 
-  return { select, generateText }
+  return { select }
 }

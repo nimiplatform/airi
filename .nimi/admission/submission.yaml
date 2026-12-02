@@ -1,0 +1,71 @@
+app_id: io.github.nimiplatform.airi
+display_name: AIRI
+version: 0.15.5
+profile: standalone
+npm_package_name: "@proj-airi/root"
+cargo_package_name: proj-airi-root-shell
+native_bundle_identifier: ai.nimi.apps.io.github.nimiplatform.airi
+package_author: Moeru AI Project AIRI Team <airi@moeru.ai> (https://github.com/moeru-ai)
+submission_role: developer-submitted-input
+capability_contract_refs:
+  - text.generate
+  - audio.synthesize
+  - audio.transcribe
+required_standardized_feature_refs: []
+storage_policy:
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: AIRI browser storage for the current Web origin or desktop profile
+      purpose: Character settings, conversation history, recordings and imported character files
+      expected_size_band: A few MiB of text to hundreds of MiB with media
+    - path_pattern: User-selected export locations
+      purpose: Character and conversation exports saved by the user
+      expected_size_band: Varies with included models and audio
+safety_profile:
+  ai:
+    direct_interaction: true
+    interaction_notice: absent
+    outputs:
+      - export_visible_marking: absent
+        exposure: exportable
+        in_product_notice: absent
+        machine_readable_marking: absent
+        modality: text
+        publication_control: not-applicable
+      - export_visible_marking: not-applicable
+        exposure: in-app-only
+        in_product_notice: absent
+        machine_readable_marking: absent
+        modality: audio
+        publication_control: not-applicable
+    risk_features: []
+    subject_notice: not-applicable
+  content_descriptors: []
+  data_practices:
+    commercial_features: []
+    publisher_direct_external_network: true
+    sensitive_data_categories: []
+    telemetry:
+      - crash-diagnostics
+      - usage-analytics
+    third_party_account: none
+    user_content_sharing: none
+  high_impact_decision_uses: []
+  intended_audience: teen
+support_manifest:
+  diagnostics_bundle_fields:
+    - app_version
+    - runtime_status
+  redaction_rules:
+    - credentials
+  user_visible_issue_categories:
+    - startup
+    - runtime
+  escalation_path: README.md#support
+  kill_switch_visibility: visible
+  recovery_instructions: Restart the App from Nimi. If the problem persists, reinstall the current admitted release.
+review_inputs:
+  manifest: nimi.app.yaml
+  build_profile: .nimi/config/build-profile.yaml
+  scaffold_boundary: .nimi/contracts/scaffold-boundary.yaml
+admission_truth: platform-owned-after-review

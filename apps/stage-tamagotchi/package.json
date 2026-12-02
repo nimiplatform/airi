@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/stage-tamagotchi",
   "type": "module",
-  "version": "0.15.4",
+  "version": "0.15.5",
   "private": true,
   "description": "LLM powered virtual character",
   "author": {
@@ -35,12 +35,17 @@
     "artifacts-metadata": "tsx scripts/artifacts-metadata.ts",
     "check:reproducible-build": "tsx scripts/check-reproducible-build.ts",
     "smoke:desktop-overlay-live-window": "NODE_OPTIONS='--experimental-websocket' tsx scripts/desktop-overlay-live-window-smoke.ts",
-    "smoke:linux-window-render": "NODE_OPTIONS='--experimental-websocket' tsx scripts/linux-window-render-smoke.ts"
+    "smoke:linux-window-render": "NODE_OPTIONS='--experimental-websocket' tsx scripts/linux-window-render-smoke.ts",
+    "build:nimi-host": "node scripts/build-nimi.mjs dev",
+    "serve:nimi-renderer": "vite preview --config vite.nimi-preview.config.mjs --host 127.0.0.1 --port 1488 --strictPort",
+    "package:nimi-macos": "node scripts/build-nimi.mjs macos-aarch64",
+    "package:nimi-windows": "node scripts/build-nimi.mjs windows-x86_64"
   },
   "dependencies": {
     "@auv-js/cli": "catalog:",
     "@auv-js/sdk": "catalog:",
     "@ergosphere-it/electron": "catalog:",
+    "@nimiplatform/kit": "^0.24.0-rc.23",
     "@proj-airi/electron-native-backdrop": "workspace:^",
     "@xsai-apple-speech/transcription-native": "catalog:",
     "@xsai-apple-vision/vision-native": "catalog:",
@@ -237,7 +242,7 @@
     "zod": "catalog:"
   },
   "build": {
-    "appId": "ai.moeru.airi",
+    "appId": "ai.nimi.apps.io.github.nimiplatform.airi",
     "extends": "electron-builder.config.ts"
   }
 }

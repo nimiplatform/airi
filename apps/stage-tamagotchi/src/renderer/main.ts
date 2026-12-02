@@ -4,6 +4,8 @@ import type { RouteRecordRaw } from 'vue-router'
 import Tres from '@tresjs/core'
 
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
+import { createDesktopNimiAppSession } from '@nimiplatform/kit/auth/app/desktop'
+import { installNimiShellRuntimeBridge } from '@nimiplatform/kit/shell/renderer/bridge'
 import { PiniaColada } from '@pinia/colada'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
@@ -11,6 +13,7 @@ import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
+import { bindNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
@@ -50,19 +53,21 @@ import '@fontsource/m-plus-rounded-1c/index.css'
 import '@fontsource/maple-mono/index.css'
 import '@fontsource-variable/nunito/index.css'
 
+if (installNimiShellRuntimeBridge().installed) {
+  const session = createDesktopNimiAppSession()
+  const unbind = bindNimiSession(session)
+  void session.start()
+  window.addEventListener('pagehide', () => {
+    unbind()
+    session.dispose()
+  }, { once: true })
+}
+
 configureAnalyticsAdapter(async (options) => {
   const { loadAnalyticsProviders } = await import('@proj-airi/stage-ui/libs/product-signals/providers')
   return loadAnalyticsProviders(options)
 })
 registerAuthorizationHandler(browserAuthorizationHandler)
-
-// The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
-for (const [name, source] of Object.entries({
-  ...settingsSearchModules,
-  'modules:home-assistant': () => import('./pages/settings/modules/home-assistant.search'),
-  'modules:mcp': () => import('./pages/settings/modules/mcp.search'),
-}))
-  settingsSearch.provide(name, source)
 
 const windowContext = resolveRendererWindowContext()
 const pinia = createPinia()
@@ -83,6 +88,17 @@ const router = createRouter({
   history: createWebHashHistory(),
   // TODO: vite-plugin-vue-layouts is long deprecated, replace with another layout solution
   routes: windowRoutes(routes as RouteRecordRaw[]),
+})
+
+for (const [name, source] of Object.entries(settingsSearchModules)) {
+  const path = `/${name.replace(':', '/')}`
+  if (router.getRoutes().some(route => route.path === path))
+    settingsSearch.provide(name, source)
+}
+
+router.beforeEach((to) => {
+  if (!to.matched.length)
+    return { path: to.path.startsWith('/settings') ? '/settings' : '/', replace: true }
 })
 
 if (import.meta.hot) {

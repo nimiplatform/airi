@@ -58,8 +58,15 @@ export default defineConfig({
   unocss: true,
   vue: true,
 }, oxlint.configs['flat/recommended'], {
+  // App Tools and nimi-coding each maintain their own heading in the root guide.
+  files: ['AGENTS.md'],
+  rules: { 'markdown/no-multiple-h1': 'off' },
+}, {
   ignores: [
     'eslint-suppressions.json',
+    '.nimi/admission/submission.yaml',
+    '.nimi/config/app-identity.yaml',
+    '.nimi/methodology/authority-authoring.yaml',
     'cspell.config.yaml',
     'cspell.config.yml',
     'crowdin.yaml',

@@ -9,6 +9,7 @@ import { listModels } from '@xsai/model'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
+import { isNimiSession } from '../../../libs/nimi-session'
 import { resolveLlmTools } from './tool-resolver'
 
 export type { StreamEvent, StreamOptions } from '@proj-airi/core-agent'
@@ -30,6 +31,8 @@ export const useLLM = defineStore('llm', () => {
   const contentArrayCompatibility = ref<Map<string, boolean>>(new Map())
 
   async function stream(model: string, chatProvider: GenerationProvider, context: Conversation, options?: LlmStreamOptions) {
+    if (isNimiSession())
+      throw new Error('This AI feature does not have a Nimi model connection.')
     // Compatibility belongs to the model that received the failing request.
     let key = modelKey(model, chatProvider.generation(model))
     let toolExecutionStarted = false
@@ -110,6 +113,8 @@ export const useLLM = defineStore('llm', () => {
   }
 
   async function models(apiUrl: string, apiKey: string) {
+    if (isNimiSession())
+      throw new Error('Choose models in Nimi Home.')
     if (apiUrl === '')
       return []
 

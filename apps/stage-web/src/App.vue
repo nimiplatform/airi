@@ -34,7 +34,10 @@ import PerformanceOverlay from './components/Devtools/PerformanceOverlay.vue'
 import { useDevicePermissions } from './composables/device-permissions'
 import { usePWAStore } from './stores/pwa'
 
-usePWAStore()
+const props = defineProps<{ nimiHosted?: boolean }>()
+
+if (!props.nimiHosted)
+  usePWAStore()
 
 const contextBridgeStore = useContextBridgeStore()
 const authStore = useAuthStore()
@@ -140,25 +143,38 @@ watch(settings.themeColorsHueDynamic, () => {
 
 async function loadStartup() {
   try {
-    initializeAnalytics()
-    await startup.run('auth', () => authStore.initialize())
+    if (props.nimiHosted) {
+      startup.skip('auth')
+    }
+    else {
+      initializeAnalytics()
+      await startup.run('auth', () => authStore.initialize())
+    }
     await startup.run('modelIndex', () => displayModelsStore.initialize())
     await startup.run('card', async () => {
       await cardStore.initialize()
-      registerAuthenticatedSetup()
-      if (!authStore.isAuthenticated)
-        await removeAuthenticationProviderConfiguration()
+      if (!props.nimiHosted) {
+        registerAuthenticatedSetup()
+        if (!authStore.isAuthenticated)
+          await removeAuthenticationProviderConfiguration()
+      }
     })
     await startup.run('chat', () => chatStore.initialize(syncedPinia))
-    await startup.run('services', () => {
-      void serverChannelStore.initialize({ possibleEvents: ['ui:configure'] }).catch(error => console.error('Mods server initialization failed:', error))
-      contextBridgeStore.initialize()
-      characterOrchestratorStore.initialize(syncedPinia)
-    })
+    if (props.nimiHosted) {
+      startup.skip('services')
+    }
+    else {
+      await startup.run('services', () => {
+        void serverChannelStore.initialize({ possibleEvents: ['ui:configure'] }).catch(error => console.error('Mods server initialization failed:', error))
+        contextBridgeStore.initialize()
+        characterOrchestratorStore.initialize(syncedPinia)
+      })
+    }
     await startup.run('modelData', () => displayModelsStore.loadDisplayModelsFromIndexedDB())
     await startup.run('modelSelection', () => settingsStore.initializeStageModel())
     await startup.run('audio', () => settingsAudioDeviceStore.initialize())
-    inferencePreload.triggerPreload()
+    if (!props.nimiHosted)
+      inferencePreload.triggerPreload()
   }
   catch (error) {
     console.error('Startup failed:', error)
@@ -196,7 +212,7 @@ const startupFinished = ref(false)
 
 function openOnboardingAfterStartup() {
   startupFinished.value = true
-  if (router.currentRoute.value.meta.onboarding === false)
+  if (props.nimiHosted || router.currentRoute.value.meta.onboarding === false)
     return
 
   if (onboardingStore.needsOnboarding) {
@@ -247,6 +263,7 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
 
     <!-- First Time Setup Dialog -->
     <OnboardingDialog
+      v-if="!nimiHosted"
       v-model="showingSetup"
       :scale-background="false"
       :instant-open="startupOnboarding"

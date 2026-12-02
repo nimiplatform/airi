@@ -6,7 +6,6 @@ import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 import type { GodotStageManager } from '../../services/airi/godot-stage'
 import type { IOTraceRecordingService } from '../../services/airi/io-trace-recording'
-import type { McpManager } from '../../services/airi/mcp-servers'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
 import type { ChatWindowManager } from '../chat'
@@ -39,6 +38,7 @@ import { electronFullscreenExit, electronFullscreenOpen, electronFullscreenPack,
 import { shouldOpenDevTools } from '../../libs/electron/devtools'
 import { isWindowFocusIgnored, showWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { stageWindowQuery, trustNimiWindow } from '../../libs/electron/nimi-windows'
 import { createConfig } from '../../libs/electron/persistence'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
@@ -72,7 +72,6 @@ export async function setupMainWindow(params: {
   onWindowCreated?: (window: BrowserWindow) => void
   serverChannel: ServerChannel
   godotStageManager: GodotStageManager
-  mcpManager: McpManager
   i18n: I18n
   onboardingWindowManager: OnboardingWindowManager
   ioTraceRecording: IOTraceRecordingService
@@ -123,8 +122,10 @@ export async function setupMainWindow(params: {
     show: false,
     icon,
     webPreferences: {
-      preload: getPreloadPath(),
-      sandbox: false,
+      preload: getPreloadPath('nimi'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
     },
     // Thanks to [@HeartArmy](https://github.com/HeartArmy) for the tip implementation.
     //
@@ -248,7 +249,6 @@ export async function setupMainWindow(params: {
     autoUpdater: params.autoUpdater,
     serverChannel: params.serverChannel,
     godotStageManager: params.godotStageManager,
-    mcpManager: params.mcpManager,
     i18n: params.i18n,
     onboardingWindowManager: params.onboardingWindowManager,
     ioTraceRecording: params.ioTraceRecording,
@@ -258,9 +258,10 @@ export async function setupMainWindow(params: {
     center: centerWindow,
   })
 
+  trustNimiWindow(window)
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
     // The main window page hosts the fullscreen mode, so it routes the fullscreen surfaces under its own page.
-    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window', ...(argv.includes('--start-hidden') ? { 'start-hidden': 'true' } : {}) },
+    query: { ...stageWindowQuery, ...(argv.includes('--start-hidden') ? { 'start-hidden': 'true' } : {}) },
   }))
 
   // The inlay loads once and stays shown, so the first speech does not wait for a window and a page load.

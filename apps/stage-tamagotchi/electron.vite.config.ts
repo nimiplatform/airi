@@ -81,6 +81,7 @@ function electronSourceMaps(build: 'main' | 'preload' | 'renderer') {
 export default defineConfig({
   main: {
     define: {
+      '__AIRI_NIMI_DEV__': JSON.stringify(env.AIRI_NIMI_DEV === '1'),
       'import.meta.env.SHERPAW_MODEL_ENDPOINT': JSON.stringify(sherpawModelEndpoint),
     },
     build: {
@@ -93,7 +94,6 @@ export default defineConfig({
       lib: {
         entry: {
           index: resolve(import.meta.dirname, 'src/main/index.ts'),
-          terminal: resolve(import.meta.dirname, 'src/main/terminal.ts'),
         },
       },
     },
@@ -151,10 +151,13 @@ export default defineConfig({
 
   preload: {
     build: {
+      externalizeDeps: false,
+      isolatedEntries: true,
       sourcemap: sentryAuthToken ? 'hidden' : false,
-      lib: {
-        entry: {
+      rolldownOptions: {
+        input: {
           'index': resolve(join(import.meta.dirname, 'src', 'preload', 'index.ts')),
+          'nimi': resolve(join(import.meta.dirname, 'src', 'preload', 'nimi.ts')),
           'beat-sync': resolve(join(import.meta.dirname, 'src', 'preload', 'beat-sync.ts')),
         },
       },
@@ -167,6 +170,7 @@ export default defineConfig({
   },
 
   renderer: {
+    define: { __AIRI_NIMI_DESKTOP__: 'true' },
     // Thanks to [@Maqsyo](https://github.com/Maqsyo)
     // https://github.com/alex8088/electron-vite/issues/99#issuecomment-1862671727
     base: './',
@@ -315,6 +319,35 @@ export default defineConfig({
 
       VueRouter({
         dts: resolve(import.meta.dirname, 'src/renderer/typed-router.d.ts'),
+        // Only AIRI's companion, character library, appearance, audio device and local data pages ship in this carrier.
+        filePatterns: [
+          'index',
+          'about',
+          'caption',
+          'chat',
+          'chat-floating',
+          'controls-menu',
+          'editor/index',
+          'inlay/index',
+          'notice/index',
+          'notice/fade-on-hover',
+          'spotlight',
+          'workspace',
+          'widgets',
+          'settings/index',
+          'settings/airi-card/**/index',
+          'settings/airi-card/**/edit',
+          'settings/airi-card/new',
+          'settings/models/index',
+          'settings/model-library/index',
+          'settings/scene/index',
+          'settings/data/index',
+          'settings/system/index',
+          'settings/system/general',
+          'settings/system/color-scheme',
+          'settings/system/permissions',
+          'settings/system/window-shortcuts',
+        ],
         routesFolder: [
           {
             src: resolve(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src', 'pages'),

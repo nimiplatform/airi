@@ -1,6 +1,12 @@
 catalogMode: prefer
 minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
+  # Use the package revisions from the Nimi App Tools release matrix.
+  - '@nimiplatform/nimi-coding@0.7.1'
+  - '@nimiplatform/sdk@0.24.0-rc.14'
+  - '@nimiplatform/kit@0.24.0-rc.23'
+  - '@nimiplatform/kit-protected-local-darwin-arm64@0.24.0-rc.23'
+  - '@nimiplatform/kit-protected-local-win32-x64@0.24.0-rc.23'
   # NOTICE:
   # Install the CVE-2026-111497 fix before the release-age delay ends.
   # Electron 43.8.4 includes the patched Node.js 24.22.1 runtime.
@@ -58,6 +64,7 @@ overrides:
   # @huggingface/transformers 3.8.1 pins an onnxruntime-web dev build. Use the catalog version, which @sherpaw needs.
   # Remove when @huggingface/transformers declares the catalog version.
   '@huggingface/transformers>onnxruntime-web': 'catalog:'
+  '@nimiplatform/app-tools': file:.nimi/local/packages/nimiplatform-app-tools-0.16.0-rc.22.airi.3.tgz
   array-flatten: npm:@nolyfill/array-flatten@^1.0.44
   axios: npm:feaxios@^0.0.23
   'eslint-plugin-sonarjs>typescript': 'catalog:'
@@ -331,7 +338,7 @@ catalog:
   drizzle-kit: ^0.31.10
   drizzle-orm: ^0.45.2
   drizzle-valibot: ^0.4.2
-  electron: ^43.8.4
+  electron: ^45.4.1
   electron-builder: ^26.16.1
   electron-click-drag-plugin: ^2.0.2
   electron-vite: ^6.0.0

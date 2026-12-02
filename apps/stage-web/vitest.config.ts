@@ -3,7 +3,7 @@ import Vue from '@vitejs/plugin-vue'
 import { playwright } from '@vitest/browser-playwright'
 import { defineConfig, mergeConfig } from 'vitest/config'
 
-import stageWebConfig from './vite.config'
+import { createStageWebConfig } from './vite.config'
 
 export default defineConfig({
   plugins: [Vue()],
@@ -18,7 +18,7 @@ export default defineConfig({
           exclude: ['src/**/*.browser.test.ts'],
         },
       },
-      mergeConfig(stageWebConfig, defineConfig({
+      mergeConfig(createStageWebConfig(), defineConfig({
         test: {
           name: 'browser',
           // CI model-ready checks time out when these WebGL-heavy test files run in parallel.

@@ -5,11 +5,14 @@ import type { AiriExtension } from '@proj-airi/stage-ui/stores/modules/airi-card
 import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
 import type { Ref } from 'vue'
 
+import NimiVoicePreview from '@proj-airi/stage-ui/components/nimi-voice-preview.vue'
+
 import { errorMessageFrom } from '@moeru/std'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useSettingsSearchReveal } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { DEFAULT_ARTISTRY_WIDGET_INSTRUCTION } from '@proj-airi/stage-ui/constants/prompts/artistry-instruction'
+import { isNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { applyAiriCardEditorModules, getAiriCardEditorModuleSettings, safeParseAiriCardDraft } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { resolveModuleSelection, SPEECH_NOOP_PROVIDER_ID } from '@proj-airi/stage-ui/services/airi-card-modules'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
@@ -250,7 +253,7 @@ const artistryProviderOptions = computed(() => {
 })
 
 async function loadSelectedModuleOptions() {
-  if (hasLoadedModuleOptions)
+  if (isNimiSession() || hasLoadedModuleOptions)
     return
 
   hasLoadedModuleOptions = true
@@ -285,7 +288,7 @@ watch(selectedArtistryProvider, (provider, previous) => {
 
 // Watch consciousness provider changes and reload models
 watch(selectedConsciousnessProvider, async (newProvider, oldProvider) => {
-  if (!isInitializingModuleSelections && newProvider !== oldProvider) {
+  if (!isNimiSession() && !isInitializingModuleSelections && newProvider !== oldProvider) {
     selectedConsciousnessModel.value = ''
     await consciousnessStore.loadModelsForProvider(newProvider || consciousnessProvider.value)
   }
@@ -293,7 +296,7 @@ watch(selectedConsciousnessProvider, async (newProvider, oldProvider) => {
 
 // Watch vision provider changes and reload models
 watch(selectedVisionProvider, async (newProvider, oldProvider) => {
-  if (!isInitializingModuleSelections && newProvider !== oldProvider) {
+  if (!isNimiSession() && !isInitializingModuleSelections && newProvider !== oldProvider) {
     selectedVisionModel.value = ''
     await visionStore.loadModelsForProvider(newProvider || visionProvider.value)
   }
@@ -301,7 +304,7 @@ watch(selectedVisionProvider, async (newProvider, oldProvider) => {
 
 // Watch speech provider changes and reload models/voices
 watch(selectedSpeechProvider, async (newProvider, oldProvider) => {
-  if (!isInitializingModuleSelections && newProvider !== oldProvider) {
+  if (!isNimiSession() && !isInitializingModuleSelections && newProvider !== oldProvider) {
     selectedSpeechModel.value = ''
     selectedSpeechVoiceId.value = ''
     const provider = newProvider || speechProvider.value
@@ -348,7 +351,7 @@ const sections = computed<EditorSection[]>(() => [
   { id: 'identity', label: t('settings.pages.card.creation.identity'), icon: 'i-solar:emoji-funny-square-bold-duotone' },
   { id: 'behavior', label: t('settings.pages.card.creation.behavior'), icon: 'i-solar:chat-round-line-bold-duotone' },
   { id: 'modules', label: t('settings.pages.card.modules'), icon: 'i-solar:widget-4-bold-duotone' },
-  { id: 'artistry', label: t('settings.pages.modules.artistry.title'), icon: 'i-solar:gallery-bold-duotone' },
+  ...isNimiSession() ? [] : [{ id: 'artistry', label: t('settings.pages.modules.artistry.title'), icon: 'i-solar:gallery-bold-duotone' }],
   { id: 'settings', label: t('settings.pages.card.creation.settings'), icon: 'i-solar:settings-bold-duotone' },
 ])
 
@@ -421,7 +424,7 @@ watch([
     current = false
   })
   previewVoices.value = []
-  if (!open || !provider)
+  if (isNimiSession() || !open || !provider)
     return
   try {
     const config = providersStore.getVoiceCatalogConfiguration(provider)
@@ -951,6 +954,10 @@ function handleBack() {
               <FieldValues v-model="cardGreetings" :label="t('settings.pages.card.creation.greetings')" :description="t('settings.pages.card.creation.fields_info.greetings')" :required="false" />
             </div>
             <!-- Modules -->
+            <NimiVoicePreview
+              v-else-if="isNimiSession() && activeSection === 'modules'"
+              :initial-text="cardGreetings[0]"
+            />
             <div v-else-if="activeSection === 'modules'" :class="['flex flex-col gap-5']">
               <p :class="['text-sm text-neutral-500 dark:text-neutral-400']">
                 {{ t('settings.pages.card.creation.modules_info') }}

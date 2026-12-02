@@ -6,6 +6,7 @@ import DOMPurify from 'dompurify'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
+import { isNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { exportAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -138,6 +139,9 @@ function getModuleDisplayValue(value: string | undefined): string {
 
 const moduleRows = computed(() => {
   const modules = selectedCard.value?.extensions.airi.modules
+  const body = { icon: 'i-solar:user-rounded-linear', label: t('settings.pages.card.body-model'), value: displayModel.value?.name || getDefaultPlaceholder() }
+  if (isNimiSession())
+    return [body]
   return [
     { icon: 'i-lucide:brain', label: t('settings.pages.card.chat.provider'), value: getModuleDisplayValue(modules?.consciousness.provider) },
     { icon: 'i-lucide:ghost', label: t('settings.pages.card.consciousness.model'), value: getModuleDisplayValue(modules?.consciousness.model) },
@@ -146,7 +150,7 @@ const moduleRows = computed(() => {
     { icon: 'i-lucide:radio', label: t('settings.pages.card.speech.provider'), value: getModuleDisplayValue(modules?.speech.provider) },
     { icon: 'i-lucide:mic', label: t('settings.pages.card.speech.model'), value: getModuleDisplayValue(modules?.speech.model) },
     { icon: 'i-lucide:music', label: t('settings.pages.card.speech.voice'), value: getModuleDisplayValue(modules?.speech.voice_id) },
-    { icon: 'i-solar:user-rounded-linear', label: t('settings.pages.card.body-model'), value: displayModel.value?.name || getDefaultPlaceholder() },
+    body,
   ]
 })
 

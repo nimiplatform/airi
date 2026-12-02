@@ -5,7 +5,6 @@ import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 import type { GodotStageManager } from '../../services/airi/godot-stage'
 import type { IOTraceRecordingService } from '../../services/airi/io-trace-recording'
-import type { McpManager } from '../../services/airi/mcp-servers'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
 import type { ChatWindowManager } from '../chat'
@@ -34,6 +33,7 @@ import {
 } from '../../../shared/eventa'
 import { focusWindow, isWindowFocusIgnored, showWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { trustNimiWindow, workspaceWindowQuery } from '../../libs/electron/nimi-windows'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
 import { setupSettingsWindowInvokes } from '../settings/rpc/index.electron'
@@ -73,7 +73,6 @@ export function setupWorkspaceWindowManager(params: {
   editorWindow: EditorWindowManager
   serverChannel: ServerChannel
   godotStageManager: GodotStageManager
-  mcpManager: McpManager
   i18n: I18n
   globalShortcut: GlobalShortcutService
   spotlightWindow: SpotlightWindowManager
@@ -120,8 +119,10 @@ export function setupWorkspaceWindowManager(params: {
       hasShadow: false,
       roundedCorners: false,
       webPreferences: {
-        preload: getPreloadPath(),
-        sandbox: false,
+        preload: getPreloadPath('nimi'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
       },
     })
 
@@ -139,7 +140,6 @@ export function setupWorkspaceWindowManager(params: {
       getMainWindow: params.getMainWindow,
       serverChannel: params.serverChannel,
       godotStageManager: params.godotStageManager,
-      mcpManager: params.mcpManager,
       i18n: params.i18n,
       globalShortcut: params.globalShortcut,
       spotlightWindow: params.spotlightWindow,
@@ -189,8 +189,9 @@ export function setupWorkspaceWindowManager(params: {
         window.close()
     })
 
+    trustNimiWindow(window)
     await load(window, withHashRoute(baseUrl(getRendererRoot()), WORKSPACE_PAGE, {
-      query: { 'synced-leader': 'false', 'fullscreen-host': 'workspace-window' },
+      query: workspaceWindowQuery,
     }))
 
     initScreenCaptureForWindow(window)
