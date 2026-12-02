@@ -3,10 +3,10 @@ minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
   # Use the package revisions from the Nimi App Tools release matrix.
   - '@nimiplatform/nimi-coding@0.7.1'
-  - '@nimiplatform/sdk@0.24.0-rc.14'
-  - '@nimiplatform/kit@0.24.0-rc.23'
-  - '@nimiplatform/kit-protected-local-darwin-arm64@0.24.0-rc.23'
-  - '@nimiplatform/kit-protected-local-win32-x64@0.24.0-rc.23'
+  - '@nimiplatform/sdk@0.24.0-rc.19'
+  - '@nimiplatform/kit@0.24.0-rc.31'
+  - '@nimiplatform/kit-protected-local-darwin-arm64@0.24.0-rc.31'
+  - '@nimiplatform/kit-protected-local-win32-x64@0.24.0-rc.31'
   # NOTICE:
   # Install the CVE-2026-111497 fix before the release-age delay ends.
   # Electron 43.8.4 includes the patched Node.js 24.22.1 runtime.
@@ -64,7 +64,10 @@ overrides:
   # @huggingface/transformers 3.8.1 pins an onnxruntime-web dev build. Use the catalog version, which @sherpaw needs.
   # Remove when @huggingface/transformers declares the catalog version.
   '@huggingface/transformers>onnxruntime-web': 'catalog:'
-  '@nimiplatform/app-tools': file:.nimi/local/packages/nimiplatform-app-tools-0.16.0-rc.22.airi.3.tgz
+  '@nimiplatform/app-tools': file:../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-app-tools-0.16.0-rc.36.tgz
+  '@nimiplatform/kit': file:../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-kit-0.24.0-rc.31.tgz
+  '@nimiplatform/kit-protected-local-darwin-arm64': file:../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-kit-protected-local-darwin-arm64-0.24.0-rc.31.tgz
+  '@nimiplatform/sdk': file:../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-sdk-0.24.0-rc.19.tgz
   array-flatten: npm:@nolyfill/array-flatten@^1.0.44
   axios: npm:feaxios@^0.0.23
   'eslint-plugin-sonarjs>typescript': 'catalog:'
