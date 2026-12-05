@@ -4,7 +4,7 @@ import type {} from 'pinia-plugin-synced'
 import type { DisplayModel } from '../display-models'
 
 import { setActiveDisplayModelForSettings } from '@proj-airi/stage-shared/composables'
-import { refManualReset, useEventListener } from '@vueuse/core'
+import { refManualReset } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
@@ -230,7 +230,7 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
     await updateStageModel()
   }
 
-  useEventListener('unload', () => {
+  onScopeDispose(() => {
     revokeStageModelUrl(stageModelSelectedUrl.value)
   })
 

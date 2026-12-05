@@ -34,7 +34,7 @@ import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { prepareNimiChat } from '../libs/nimi-chat'
-import { isNimiSession, nimiSnapshot, requireNimiScope } from '../libs/nimi-session'
+import { isNimiSession, nimiChatModelReady, nimiSnapshot, requireNimiScope } from '../libs/nimi-session'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -1865,7 +1865,7 @@ export const useChatStore = defineStore('chat', () => {
    */
   function chatReadyFor(sessionId: string) {
     if (isNimiSession())
-      return nimiSnapshot.value?.runtime.status === 'connected' && isOwnerSession(sessionId) && !isTaskSession(sessionId)
+      return nimiSnapshot.value?.runtime.status === 'connected' && (!nimiSnapshot.value.webView || nimiChatModelReady.value) && isOwnerSession(sessionId) && !isTaskSession(sessionId)
     const [characterId] = chatSession.characterMembersOf(sessionId)
     if (!cardStore.ready || !characterId || !cardStore.getCard(characterId))
       return consciousnessStore.chatReady

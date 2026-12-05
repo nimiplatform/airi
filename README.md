@@ -278,20 +278,16 @@ On Web, Nimi Home stores a private identifier for each account's chat space. The
 
 The Hosted Web build packages Live2D, VRM, fonts and WebAssembly assets. Its archive and unpacked files must each fit within 256 MiB. The Nimi edition leaves release caching to the host. A public Web source needs Registry admission and confirmation in the user's Home.
 
-For this development build, use Node 24.22.3 and pnpm 10.34.7. The workspace consumes SDK 0.24.0-rc.14 and Kit 0.24.0-rc.23. It pins nimi-coding 0.7.1. The local App Tools archive includes the adoption, command execution and native-scaffold fixes through Nimi commit `5a159f2f0`.
-
-To reproduce the local dependency, check out that commit in a separate Nimi worktree and install its workspace dependencies. From AIRI, run the following command with `NIMI_REPO` pointing to that worktree. Keep the resulting archive at the path selected in `pnpm-workspace.yaml`.
+Use Node 24.22.3 and pnpm 10.34.7. The lockfile selects SDK 0.24.0-rc.20, Kit 0.24.0-rc.32 and App Tools 0.16.0-rc.37 from the npm registry.
 
 ```sh
-mkdir -p .nimi/local/packages
-pnpm --dir "$NIMI_REPO/app-tools" pack --pack-destination "$PWD/.nimi/local/packages"
 pnpm install --frozen-lockfile
 pnpm exec nimi-app check
 ```
 
 For a local macOS acceptance build while Apple’s timestamp service is unavailable, set `AIRI_LOCAL_MAC_SIGNING=1` for the build command. This produces a signed local package without a trusted timestamp or notarization. Leave the variable unset for public builds.
 
-Start desktop development with `pnpm exec nimi-app dev --shell electron`. Select the existing registration to reopen its history. Build Web with `NIMI_WEB_VERSION=0.15.5 NIMI_WEB_ARCHIVE=nimi-web-0.15.5.zip pnpm run build:web:release`. Choose a new output location when retaining an earlier archive. The public release preflight needs a registry-published App Tools build with these fixes. [Web development source review](https://github.com/nimiplatform/nimi-app-registry/pull/165).
+Start desktop development with `pnpm exec nimi-app dev --shell electron`. Select the existing registration to reopen its history. Build Web with `NIMI_WEB_VERSION=0.15.6-nimi.1 NIMI_WEB_ARCHIVE=nimi-web-0.15.6-nimi.1.zip pnpm run build:web:release`. Choose a new output location when retaining an earlier archive. Run `pnpm exec nimi-app check --production` to check the release inputs. [Web development source review](https://github.com/nimiplatform/nimi-app-registry/pull/165).
 
 The macOS local import was updated from 0.15.4 to 0.15.5 in Home. The installed app connected to Nimi, answered two chat turns, and restored both answers after a restart. The supervised development app also played synthesized Chinese speech and received a Chinese dictation result. The Hosted Web source opens the official account connection page. Runtime use on that origin is pending Registry review. Windows packaging requires a Windows x64 host.
 

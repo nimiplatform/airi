@@ -20,7 +20,7 @@ import { useMediaQuery } from '@vueuse/core'
 import { MotionPlugin } from '@vueuse/motion'
 import { createPinia, disposePinia } from 'pinia'
 import { setupLayouts } from 'virtual:generated-layouts'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
 
@@ -87,7 +87,10 @@ export function mountStageWeb(target: Element | string, chatSpace?: string) {
 
   if (chatSpace)
     app.provide(nimiChatSpaceKey, chatSpace)
-  app.onUnmount(() => disposePinia(pinia))
+  // Stage releases its voice output in a component unmount hook. Keep the store alive for that hook.
+  app.onUnmount(() => {
+    void nextTick(() => disposePinia(pinia))
+  })
   if (!nimiHosted) {
     startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
       const { createSentryAdapter } = await import('./modules/sentry')

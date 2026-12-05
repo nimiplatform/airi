@@ -2,6 +2,7 @@ import { onScopeDispose, watch } from 'vue'
 
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { listensContinuously, useHearingStore } from '../stores/modules/hearing'
+import { useNimiPartnersStore } from '../stores/nimi-partners'
 import { useSettingsAudioDevice } from '../stores/settings/audio-device'
 import { useVoiceStore } from '../stores/voice'
 import { useVoiceHold } from './voice-hold'
@@ -28,14 +29,15 @@ export function useVoiceListening(options: VoiceListeningOptions = {}) {
   const voice = useVoiceStore()
   const devices = useSettingsAudioDevice()
   const hearing = useHearingStore()
-  const continuous = options.continuous ?? (() => true)
+  const partners = useNimiPartnersStore()
+  const continuous = () => !partners.partnerMode && (options.continuous?.() ?? true)
   // The device store holds the microphone open only where the input mode can listen, so it reads the same decision.
   watch(continuous, (allowed) => {
     devices.continuousAllowed = allowed
   }, { immediate: true, flush: 'sync' })
 
   // The microphone switch closes the microphone for every feature, so a call does not listen while it is off.
-  watch(() => hearing.enabled && !devices.off && (voice.callActive || (continuous() && devices.listening && listensContinuously(hearing.inputMode))), (listen) => {
+  watch(() => !partners.partnerMode && hearing.enabled && !devices.off && (voice.callActive || (continuous() && devices.listening && listensContinuously(hearing.inputMode))), (listen) => {
     if (listen)
       voice.startListening()
     else
@@ -65,8 +67,9 @@ export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
   const hearing = useHearingStore()
   const sessions = useChatSessionStore()
 
+  const partners = useNimiPartnersStore()
   return useVoiceHold({
-    enabled: () => hearing.enabled && devices.listening && hearing.inputMode === 'push-to-talk',
+    enabled: () => !partners.partnerMode && hearing.enabled && devices.listening && hearing.inputMode === 'push-to-talk',
     sessionId: () => sessions.activeSessionId,
     begin: (sessionId) => {
       if (!hearing.configured) {

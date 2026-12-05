@@ -61,6 +61,7 @@ import { getLive2DMotionControlModelOffset, useL2dViewControl, useLive2DMotionCo
 const props = withDefaults(defineProps<{
   modelSrc?: string
   modelId?: string
+  modelFile?: File
 
   app?: Application
   mouthOpenSize?: number
@@ -368,7 +369,7 @@ async function performModelLoad() {
     }
 
     const live2DModel = new Live2DModel<PixiLive2DInternalModel>()
-    await Live2DFactory.setupLive2DModel(live2DModel, { url: modelSource, id: modelId }, { autoInteract: false })
+    await Live2DFactory.setupLive2DModel(live2DModel, props.modelFile ? [props.modelFile] : { url: modelSource, id: modelId }, { autoInteract: false })
     // The unmount hook ran while the model was loading, so it had no model to destroy.
     // A newer source also replaces this load.
     if (isUnmounted || modelSource !== modelSrcRef.value) {

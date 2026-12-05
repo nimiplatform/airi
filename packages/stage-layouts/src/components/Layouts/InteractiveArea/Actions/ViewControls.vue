@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import type { StageModelRenderer } from '@proj-airi/stage-ui/stores/settings/stage-model'
+
 import { defaultControlConfig as threeCtrlConf, supportedControl as threeSupportedControl, useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { defaultControlConfig as l2dCtrlConf, supportedControl as l2dSupportedCtrl, useL2dViewControl } from '@proj-airi/stage-ui/stores/live2d'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
@@ -10,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import ChatToolbarButton from '../../../Widgets/ChatToolbarButton.vue'
 
 const props = withDefaults(defineProps<{
+  renderer?: StageModelRenderer
   variant?: 'desktop' | 'mobile-stage'
 }>(), {
   variant: 'desktop',
@@ -17,7 +20,8 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n()
 
-const { stageModelRenderer } = storeToRefs(useSettingsStageModel())
+const { stageModelRenderer: cardRenderer } = storeToRefs(useSettingsStageModel())
+const stageModelRenderer = computed(() => props.renderer ?? cardRenderer.value)
 const { viewControlsEnabled: l2dViewCtrlEnabled, viewControlMode: l2dCtrlMode, set: l2dSet } = useL2dViewControl()
 const { viewControlsEnabled: threeSliderCtrlEnabled, viewControlMode: threeCtrlMode, set: threeSet } = useThreeViewControl()
 const controlEnabled = computed(() => {

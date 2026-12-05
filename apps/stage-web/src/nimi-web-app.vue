@@ -61,15 +61,16 @@ watch([stageElement, verified, attempt], async ([element, owner], _, onCleanup) 
 </script>
 
 <template>
-  <div :class="!verified && 'min-h-dvh flex flex-col items-center justify-center gap-4 px-6 text-center'">
+  <div :class="!verified && 'airi-access min-h-dvh flex flex-col items-center justify-center gap-4 px-6 text-center'">
     <template v-if="!verified">
-      <img src="/favicon.svg" width="80" height="80" alt="">
+      <img src="/maskable_icon_x192.png" class="rounded-2xl" width="80" height="80" alt="">
       <h1 class="text-3xl font-bold">
         AIRI
       </h1>
       <p>{{ t('stage.nimi.scope') }}</p>
     </template>
-    <NimiConnection :class="!verified && '!static'" />
+    <NimiConnection :entry="!verified" :panel-only="!!verified" />
+    <a v-if="!verified" href="https://github.com/nimiplatform/airi/blob/nimi/NIMI_APP.md" class="text-sm underline" target="_blank" rel="noopener noreferrer">{{ t('stage.nimi.about') }}</a>
     <div v-if="error" role="alert" class="p-4">
       <p>{{ error }}</p>
       <button type="button" class="underline" @click="attempt++">
@@ -79,3 +80,12 @@ watch([stageElement, verified, attempt], async ([element, owner], _, onCleanup) 
   </div>
   <div v-if="verified" ref="stage" class="h-full w-full" />
 </template>
+
+<style scoped>
+@media (prefers-color-scheme: dark) {
+  .airi-access {
+    background: #14191b;
+    color: #edf7f7;
+  }
+}
+</style>

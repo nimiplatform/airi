@@ -267,7 +267,7 @@ onUnmounted(() => {
     <Toaster />
   </ToasterRoot>
   <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !isControlsMenuWindow && !mainWindowFullscreen" />
-  <NimiConnection v-if="nimiSession && windowContext.fullscreenHost" class="airi-stage-nimi" />
+  <NimiConnection v-if="nimiSession && windowContext.fullscreenHost" panel-only class="airi-stage-nimi" />
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>
@@ -276,8 +276,8 @@ onUnmounted(() => {
 <style>
 aside.airi-stage-nimi {
   width: max-content;
-  left: .75rem;
-  right: auto;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
 }
 aside.airi-chat-nimi {
   position: relative;

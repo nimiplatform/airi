@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import NimiConnection from '@proj-airi/stage-ui/components/nimi-connection.vue'
+import NimiPartnerChat from '@proj-airi/stage-ui/components/nimi-partner-chat.vue'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
 import { CharacterRail, ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -19,7 +21,8 @@ import { electronOpenSettings } from '../../shared/eventa'
 import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 
 const { t } = useI18n()
-/** The title bar names the open chat, as a messenger names the channel above the messages. The column names the character. */
+const partners = useNimiPartnersStore()
+/** The title bar names the open chat. */
 const activeChatName = useActiveChatName()
 /** A pick on the rail activates the character, as the rail over the stage does. */
 const { activateCharacter } = useCharacterActivation()
@@ -34,14 +37,14 @@ useChatDraftHandover(interactiveArea)
   <ChatPageShell>
     <WindowTitleBar
       transparent
-      :title="activeChatName ?? t('stage.chat.sessions.new-chat-fallback')"
-      :title-muted="!activeChatName"
+      :title="partners.partnerMode ? (partners.selected?.displayName || t('stage.nimi.partners')) : activeChatName ?? t('stage.chat.sessions.new-chat-fallback')"
+      :title-muted="!partners.partnerMode && !activeChatName"
       :class="{ 'pl-20!': hasNativeControls }"
       icon="i-mingcute:chat-2-line"
     >
       <template #actions>
-        <NimiConnection class="airi-chat-nimi" />
-        <ChatSpeechMuteButton />
+        <NimiConnection compact class="airi-chat-nimi" />
+        <ChatSpeechMuteButton v-if="!partners.partnerMode" />
         <ChatWindowStyleMenu />
       </template>
     </WindowTitleBar>
@@ -64,6 +67,7 @@ useChatDraftHandover(interactiveArea)
         :class="['min-w-0 flex flex-1 overflow-hidden rounded-lg shadow-sm']"
       >
         <ChatSessionsDrawer
+          v-if="!partners.partnerMode"
           desktop-mode="inline"
           desktop
           :class="['w-60 shrink-0 pr-2', 'bg-neutral-50 dark:bg-neutral-800']"
@@ -73,7 +77,9 @@ useChatDraftHandover(interactiveArea)
           The chat area has two root elements, so it takes no class. This wrapper paints its shade.
         -->
         <div :class="['h-full min-w-0 flex-1 bg-white dark:bg-neutral-900']">
+          <NimiPartnerChat v-if="partners.partnerMode" />
           <InteractiveArea
+            v-else
             ref="interactive-area"
             :class="['interaction-area block h-full w-full transition-opacity duration-250']"
           />

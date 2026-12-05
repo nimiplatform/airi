@@ -4,6 +4,7 @@ import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import type { CaptionChannelEvent, PresenceBubbleState } from '@proj-airi/stage-shared'
 import type { VrmInteractionTarget } from '@proj-airi/stage-ui-three'
 
+import type { NimiPartnerStage } from '../../composables/use-nimi-partner-stage'
 import type { EmotionPayload } from '../../constants/emotions'
 
 import { defineInvokeHandler } from '@moeru/eventa'
@@ -27,6 +28,7 @@ import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 // import { embed } from '@xsai/embed'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
@@ -54,6 +56,7 @@ import { useVoiceStore } from '../../stores/voice'
 
 const props = withDefaults(defineProps<{
   cursorPosition?: { x: number, y: number }
+  partnerStage?: NimiPartnerStage
   enableOrbitControls?: boolean
   paused?: boolean
 }>(), {
@@ -82,14 +85,30 @@ const mmdSceneRef = ref<InstanceType<typeof MMDScene>>()
 
 const settingsStore = useSettings()
 const {
-  stageModelRenderer,
+  stageModelRenderer: cardRenderer,
   stageViewControlsEnabled,
-  stageModelSelectedUrl,
-  stageModelSelected,
+  stageModelSelectedUrl: cardUrl,
+  stageModelSelected: cardModel,
   themeColorsHue,
   themeColorsHueDynamic,
-
 } = storeToRefs(settingsStore)
+const stageModelRenderer = computed(() => props.partnerStage ? props.partnerStage.model?.renderer : cardRenderer.value)
+const stageModelSelectedUrl = computed(() => props.partnerStage ? props.partnerStage.model?.url : cardUrl.value)
+const stageModelSelected = computed(() => props.partnerStage ? props.partnerStage.model?.id ?? '' : cardModel.value)
+const { t } = useI18n()
+const partnerAppearanceStatus = computed(() => {
+  const stage = props.partnerStage
+  if (!stage || stage.model)
+    return ''
+  if (stage.offline)
+    return t('stage.nimi.status.disconnected')
+  if (stage.referencesFailed)
+    return t('stage.nimi.partnersUnavailable')
+  if (stage.loading)
+    return t('stage.nimi.appearanceLoading')
+  return stage.error ? t('stage.nimi.appearanceFailed') : t('stage.nimi.noAppearance')
+})
+
 const {
   live2dMotionDriver,
   live2dShadowEnabled,
@@ -248,7 +267,7 @@ const { presenceOverride } = storeToRefs(useSettingsPresenceBubble())
 // Unread stays at zero: nothing reports whether the chat window is showing, so
 // there is no read cursor to count against.
 const chatPresence = computed<PresenceBubbleState>(() => chatSending.value ? presenceBubbleThinking : presenceBubbleIdle)
-const presenceBubble = computed<PresenceBubbleState>(() => presenceOverride.value ?? chatPresence.value)
+const presenceBubble = computed<PresenceBubbleState>(() => props.partnerStage ? presenceBubbleIdle : presenceOverride.value ?? chatPresence.value)
 const speechStore = useSpeechStore()
 const chatSession = useChatSessionStore()
 const backgroundStore = useBackgroundStore()
@@ -373,13 +392,20 @@ let disconnectLipSync: (() => void) | undefined
 let disconnectAnalyser: (() => void) | undefined
 
 const voice = useVoiceStore()
+watch(() => !!props.partnerStage, (active) => {
+  if (active) {
+    voice.endCall()
+    if (voice.activeTurns.length)
+      void voice.interrupt(voice.activeTurns, 'character-changed')
+  }
+})
 const avatarTouch = useAvatarTouchStore()
 // A burst of touches on the avatar becomes one notification for the character.
 // The avatar already plays its own reaction, so a skipped notification still shows the touch.
 const avatarTouchAggregator = createAvatarTouchAggregator({
   onSummary: (summary) => {
     // A reply in progress keeps the floor. A notification reply would play over it.
-    if (voice.activeTurns.length > 0)
+    if (props.partnerStage || voice.activeTurns.length > 0)
       return
     void avatarTouch.notifyTouch(summary).catch(error => console.error('Avatar touch notification failed', error))
   },
@@ -545,7 +571,7 @@ watch(speechMuted, (muted) => {
 
 // Only a reply that speaks drives speech and expression. Background work and scene replies never speak here.
 function holdsVoice(context: { speaks?: boolean }) {
-  return context.speaks ?? false
+  return !props.partnerStage && (context.speaks ?? false)
 }
 
 chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
@@ -698,6 +724,7 @@ defineExpose({
         ref="live2dSceneRef"
         v-model:state="componentState"
         :context="live2d"
+        :model-file="partnerStage?.model?.file"
         :presence="presenceBubble"
         min-w="50% <lg:full"
         h-full w-full flex-1
@@ -714,7 +741,7 @@ defineExpose({
         :live2d-max-fps="live2dMaxFps"
         :live2d-render-scale="live2dRenderScale"
         @error="handleStageRenderError"
-        @touch="avatarTouchAggregator.record"
+        @touch="!partnerStage && avatarTouchAggregator.record($event)"
       />
       <ThreeScene
         v-if="stageModelRenderer === 'vrm' && showStage"
@@ -804,6 +831,11 @@ defineExpose({
         </div>
       </div>
 
+      <div v-if="partnerStage && !partnerStage.model" role="status" class="h-full flex flex-col items-center justify-center gap-2">
+        <img v-if="partnerStage.partner?.avatarUrl" :src="partnerStage.partner.avatarUrl" alt="" class="size-24 rounded-full object-cover">
+        <strong>{{ partnerStage.partner?.displayName }}</strong>
+        <span class="max-w-70 rounded-lg bg-neutral-100/90 px-2 py-1 text-sm text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100">{{ partnerAppearanceStatus }}</span>
+      </div>
       <StageAvatarModelMissing
         v-if="avatarModelPrompt"
         :reason="avatarModelPrompt"

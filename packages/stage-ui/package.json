@@ -67,6 +67,7 @@
     "./types/*": "./src/types/*.ts",
     "./types": "./src/types/index.ts",
     "./components/nimi-connection.vue": "./src/components/nimi-connection.vue",
+    "./components/nimi-partner-chat.vue": "./src/components/nimi-partner-chat.vue",
     "./components/nimi-voice-preview.vue": "./src/components/nimi-voice-preview.vue"
   },
   "scripts": {
@@ -88,8 +89,8 @@
     "@iconify/utils": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
-    "@nimiplatform/kit": "^0.24.0-rc.31",
-    "@nimiplatform/sdk": "^0.24.0-rc.19",
+    "@nimiplatform/kit": "^0.24.0-rc.32",
+    "@nimiplatform/sdk": "^0.24.0-rc.20",
     "@openpanel/web": "catalog:",
     "@openuidev/lang-core": "catalog:",
     "@pinia/colada": "catalog:",

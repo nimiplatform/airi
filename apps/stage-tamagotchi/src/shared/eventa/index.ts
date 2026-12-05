@@ -299,7 +299,7 @@ export interface ChatFloatingState {
  * its composer and its selected conversation, so both cross through the main
  * process. The content is empty when nothing was typed.
  */
-export interface ChatDraftHandover {
+export interface CharacterChatDraft {
   /** The chat session that the closing window shows, and that the content belongs to. */
   sessionId: string
   text: string
@@ -307,6 +307,8 @@ export interface ChatDraftHandover {
   /** Images as the composer sends them: base64 data without the data URL prefix. */
   attachments: { data: string, mimeType: string, name: string }[]
 }
+
+export type ChatDraftHandover = CharacterChatDraft | { partnerBinding: string, text: string }
 
 /**
  * What the Controls Island chat button reflects. In the floating mode the

@@ -474,6 +474,28 @@ notifications:
       body-no-retry: 请更新付款方式以继续使用 {plan}。
 
 nimi:
+  partners: Nimi 伙伴
+  partnerLabel: '{name} · Nimi 伙伴'
+  partnerMessage: 和这位伙伴聊点什么…
+  partnerNeedsModel: 请在 Nimi Home 的伙伴设置中选择文本模型。
+  airiModels: AIRI 角色使用的模型
+  partnerMedia: 媒体消息
+  appearanceLoading: 正在加载伙伴形象…
+  appearanceFailed: 形象加载失败，仍可与伙伴聊天。
+  noAppearance: 这位伙伴还没有设置舞台形象。
+  close: 关闭 Nimi 设置
+  partnersUnavailable: 请在 Nimi 设置中刷新伙伴列表。
+  refreshPartners: 刷新 Nimi 伙伴
+  signIn: 使用 Nimi Home 登录
+  finishSignOut: 重试退出
+  about: 了解 AIRI
+  draftOffline: 草稿可以继续编辑。重新连接 Nimi Home 后即可发送。
+  configureChat: 选择可用的聊天模型
+  modelState:
+    ready: 可用
+    missing: 未配置
+    blocked: 已配置，暂不可用
+    unavailable: 已配置，模型不可用
   voicePreview:
     voice: 朗读音色
     modelVoice: 不指定音色
@@ -483,7 +505,7 @@ nimi:
     cancel: 取消试听
     recording: 角色语音试听
   disconnect: '断开 Home 连接'
-  signOut: '退出登录'
+  signOut: '退出 AIRI'
   scope: '与角色聊天，听角色朗读，也可以录音转成文字。'
   connect: '连接 Home'
   task: '任务'

@@ -1,6 +1,6 @@
 app_id: io.github.nimiplatform.airi
 display_name: AIRI
-version: 0.15.5
+version: 0.15.6-nimi.1
 profile: standalone
 npm_package_name: "@proj-airi/root"
 cargo_package_name: proj-airi-root-shell

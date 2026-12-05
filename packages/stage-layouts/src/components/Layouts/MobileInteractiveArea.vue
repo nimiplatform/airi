@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { NimiPartnerStage } from '@proj-airi/stage-ui/composables/use-nimi-partner-stage'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
+
+import NimiPartnerChat from '@proj-airi/stage-ui/components/nimi-partner-chat.vue'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
@@ -10,6 +13,7 @@ import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
+import { isNimiSession, nimiModelSettingsOpen, nimiSnapshot } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -18,6 +22,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useL2dViewControl } from '@proj-airi/stage-ui/stores/live2d'
 import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/context-bridge'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
@@ -37,6 +42,8 @@ import { useMobileInteractiveAreaLayout } from '../../composables/use-mobile-int
 import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
 import { useStageChatComposerStore } from '../../stores/chat-composer'
+
+const props = defineProps<{ partnerStage?: NimiPartnerStage }>()
 
 const emit = defineEmits<{
   /** Reports the stable height and offset that keep the Stage in the same screen position. */
@@ -115,6 +122,8 @@ async function handleRetryMessage(index: number) {
   await chatOrchestrator.retry({ sessionId: activeSessionId.value, index })
 }
 
+const partners = useNimiPartnersStore()
+const partnerControls = useTemplateRef<HTMLElement>('partner-controls')
 const mobileInteractiveArea = useTemplateRef<HTMLElement>('mobileInteractiveArea')
 const messageComposer = useTemplateRef<HTMLElement>('messageComposer')
 const inputBubble = useTemplateRef<HTMLElement>('inputBubble')
@@ -136,7 +145,7 @@ const {
   viewportOffsetTop,
   viewportStyle: mobileInteractiveAreaStyle,
 } = useMobileInteractiveAreaLayout({
-  area: interactionControls,
+  area: computed(() => partners.partnerMode ? partnerControls.value : interactionControls.value),
   controlsIsland,
   controlsIslandContent,
   messageComposer,
@@ -169,7 +178,9 @@ const controlsIslandClass = computed(() => [
   ],
 ])
 const { themeColorsHueDynamic } = storeToRefs(useSettings())
-const { stageModelRenderer, stageModelSelected } = storeToRefs(useSettingsStageModel())
+const { stageModelRenderer: cardRenderer, stageModelSelected: cardModel } = storeToRefs(useSettingsStageModel())
+const stageModelRenderer = computed(() => props.partnerStage ? props.partnerStage.model?.renderer : cardRenderer.value)
+const stageModelSelected = computed(() => props.partnerStage ? props.partnerStage.model?.id : cardModel.value)
 const l2dViewControl = useL2dViewControl()
 const { scale: modelScale, position: modelPosition } = l2dViewControl
 const threeViewControl = useThreeViewControl()
@@ -190,7 +201,7 @@ const { t } = useI18n()
 const contactsOpen = shallowRef(false)
 const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
 const characterPreviews = useCharacterPreviews()
-const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const activeCharacterName = computed(() => partners.partnerMode ? partners.selected?.displayName ?? t('stage.nimi.partners') : activeCard.value?.name ?? t('stage.character-switcher.empty'))
 /** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
 const activeChatName = useActiveChatName()
 /** A pick on the rail of the drawer activates the character, as the rail over the stage does. */
@@ -368,7 +379,7 @@ onUnmounted(() => {
       >
         <!-- Display model previews are portrait. Align them to the top so the circle keeps the head. -->
         <Avatar
-          :src="characterPreviews.get(activeCardId)"
+          :src="partners.partnerMode ? partners.selected?.avatarUrl ?? undefined : characterPreviews.get(activeCardId)"
           :class="['block size-10 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300', '[&_[data-avatar-image]]:object-top']"
         >
           <template #fallback>
@@ -382,6 +393,7 @@ onUnmounted(() => {
           {{ activeCharacterName }}
         </span>
         <span
+          v-if="!partners.partnerMode"
           data-testid="active-chat-title"
           :class="[
             'max-w-full truncate text-xs',
@@ -391,6 +403,9 @@ onUnmounted(() => {
           {{ activeChatName ?? t('stage.chat.sessions.new-chat-fallback') }}
         </span>
       </div>
+      <button v-if="isNimiSession()" type="button" aria-label="Nimi" :aria-expanded="nimiModelSettingsOpen" class="pointer-events-auto size-9 rounded-full" @click="nimiModelSettingsOpen = !nimiModelSettingsOpen">
+        <span class="i-mingcute:link-line inline-block size-5" />
+      </button>
       <MobileSettingsDrawer
         v-model:character-voice-enabled="characterVoiceEnabled"
         :view-controls-available="viewControlsAvailable"
@@ -414,7 +429,11 @@ onUnmounted(() => {
       </BasicButton>
     </MobileHeader>
     <!-- A swipe to the right over the chat opens the side drawer. A swipe to the left on a message still replies to it. -->
+    <div v-if="partners.partnerMode && !viewControlsEnabled" ref="partner-controls" class="pointer-events-auto mt-auto h-full max-h-[55dvh]" :style="messageComposerStyle">
+      <NimiPartnerChat />
+    </div>
     <Swipeable
+      v-else
       direction="right"
       :threshold="56"
       :enabled="!viewControlsEnabled && !contactsOpen"
@@ -444,7 +463,7 @@ onUnmounted(() => {
       </KeepAlive>
     </Swipeable>
     <div
-      v-show="!viewControlsEnabled"
+      v-show="!viewControlsEnabled && !partners.partnerMode"
       ref="interactionControls"
       data-testid="mobile-interaction-controls"
       :class="[
@@ -483,9 +502,11 @@ onUnmounted(() => {
                 variant="docked"
                 :class="['bg-neutral-100 dark:bg-neutral-950/60']"
                 @select="activateCharacter"
+                @partner="contactsOpen = false"
                 @manage="openFromContacts('/settings/airi-card')"
               />
               <ChatSessionsDrawer
+                v-if="!partners.partnerMode"
                 v-model="contactsOpen"
                 desktop-mode="inline"
                 touch
@@ -500,8 +521,14 @@ onUnmounted(() => {
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
       </div>
+      <div v-if="!chatReady && isNimiSession()" role="status" class="px-3 py-2 text-sm">
+        <button v-if="nimiSnapshot?.runtime.status === 'connected'" class="underline" type="button" @click="nimiModelSettingsOpen = true">
+          {{ t('stage.nimi.configureChat') }}
+        </button>
+        <span v-else>{{ t('stage.nimi.draftOffline') }}</span>
+      </div>
       <ChatProviderSetupCallout
-        v-if="!chatReady"
+        v-else-if="!chatReady"
         :class="['mx-3']"
         @configure="router.push('/settings/providers')"
         @sign-in="authStore.requestLogin()"
@@ -646,7 +673,7 @@ onUnmounted(() => {
           <button
             v-else
             data-testid="mobile-send-button"
-            :disabled="voiceRecording || !!pendingImages || (!hasSubmission && !voicePending)"
+            :disabled="!chatReady || chatArchived || voiceRecording || !!pendingImages || (!hasSubmission && !voicePending)"
             :aria-label="t('stage.chat.actions.send')"
             :class="[
               'size-10 flex items-center justify-center rounded-full bg-primary-500 text-white outline-none',
@@ -659,7 +686,7 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-    <VoiceCallCapsule placement="below-header" />
+    <VoiceCallCapsule v-if="!partners.partnerMode" placement="below-header" />
     <div
       v-if="viewControlsEnabled"
       data-testid="view-controls-toolbar"
@@ -676,7 +703,7 @@ onUnmounted(() => {
         v-model:scale="modelScale"
         v-model:position="modelPosition"
       />
-      <ViewControls v-else variant="mobile-stage" />
+      <ViewControls v-else variant="mobile-stage" :renderer="stageModelRenderer" />
     </div>
   </div>
 </template>

@@ -5,15 +5,18 @@ import type { AiriCapability } from '../libs/nimi-session'
 
 import { errorMessageFrom } from '@moeru/std'
 import { createNimiCloudAIConfigCapabilityIntent, createNimiExternalAIConfigCapabilityIntent, createNimiLocalAIConfigCapabilityIntent } from '@nimiplatform/kit/core/sdk-contract'
+import { resolveModelConfigCurrentMachineLocalActionCopy, runModelConfigCurrentMachineLocalAction } from '@nimiplatform/kit/features/model-config/headless'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import NimiVoicePicker from './nimi-voice-picker.vue'
 
-import { nimiCapabilities, nimiSession, nimiSnapshot } from '../libs/nimi-session'
+import { nimiModelSettingsOpen as expanded, nimiCapabilities, nimiChatModelReady, nimiPartnerListRevision, nimiSession, nimiSnapshot } from '../libs/nimi-session'
 
-const { t } = useI18n()
-const expanded = ref(false)
+defineProps<{ entry?: boolean, panelOnly?: boolean, compact?: boolean }>()
+const { t, locale } = useI18n()
+const localCopy = computed(() => resolveModelConfigCurrentMachineLocalActionCopy(locale.value))
+const feedback = ref('')
 const capability = ref<AiriCapability>('text.generate')
 const route = ref<'local' | 'cloud' | 'external'>('local')
 const parent = ref('')
@@ -28,6 +31,12 @@ const writing = ref(false)
 const revision = ref(0)
 const scope = computed(() => nimiSnapshot.value?.runtime.status === 'connected' ? nimiSnapshot.value.runtime.scope : null)
 const current = computed(() => config.value?.effectiveSelections.find(s => s.capabilityContract === capability.value))
+const modelState = computed(() => {
+  if (current.value?.state && current.value.state !== 'missing')
+    return current.value.state
+  const intent = config.value?.config?.capabilities.find(item => item.capabilityContract === capability.value)
+  return intent?.route.oneofKind ? 'unavailable' : 'missing'
+})
 const currentModel = computed(() => {
   const resource = current.value?.resource
   return resource?.oneofKind === 'local' ? resource.local.label : resource?.oneofKind === 'cloud' ? resource.cloud.target.label : resource?.external.target.displayName
@@ -39,24 +48,36 @@ const status = computed(() => {
   return snapshot.runtime.status
 })
 
-watch([scope, expanded, capability, revision], async ([active, open], _, onCleanup) => {
+watch(expanded, (open) => {
+  if (open)
+    revision.value++
+})
+
+watch([scope, revision], async ([active], [previous], onCleanup) => {
   let live = true
   onCleanup(() => {
     live = false
   })
-  config.value = undefined
-  if (!active || !open)
+  if (active !== previous) {
+    config.value = undefined
+    nimiChatModelReady.value = false
+    feedback.value = ''
+    error.value = ''
+  }
+  if (!active)
     return
   try {
     const result = await active.client.aiConfig.get()
-    if (live && !active.signal.aborted)
+    if (live && !active.signal.aborted) {
       config.value = result
+      nimiChatModelReady.value = result.effectiveSelections.some(item => item.capabilityContract === 'text.generate' && item.state === 'ready')
+    }
   }
   catch (cause) {
     if (live)
       error.value = errorMessageFrom(cause) ?? String(cause)
   }
-})
+}, { immediate: true })
 
 watch([scope, expanded, capability, route], async ([active, open, cap, kind], _, onCleanup) => {
   let live = true
@@ -144,6 +165,43 @@ async function save() {
   finally { writing.value = false }
 }
 
+async function applyLocal() {
+  const active = scope.value
+  const snapshot = config.value
+  if (!active || !snapshot || writing.value)
+    return
+  writing.value = true
+  feedback.value = ''
+  error.value = ''
+  try {
+    const manager = active.client.aiConfig
+    const result = await runModelConfigCurrentMachineLocalAction({
+      capabilityContracts: nimiCapabilities,
+      capabilities: snapshot.config?.capabilities ?? [],
+      revision: snapshot.revision,
+      listOptions: query => manager.listOptions(query),
+      onOverwrite: input => manager.overwrite(snapshot.record
+        ? { ...input, record: { action: 'save', configRef: snapshot.record.configRef } }
+        : input),
+      isCurrent: () => !active.signal.aborted && config.value === snapshot,
+    })
+    if (active.signal.aborted)
+      return
+    if (result.outcome === 'conflict')
+      error.value = t('stage.nimi.conflict')
+    else if (result.outcome === 'no-selection')
+      feedback.value = localCopy.value.noSelectionLabel
+    else
+      feedback.value = result.outcome === 'committed' ? localCopy.value.committedLabel : localCopy.value.appliedLabel
+    revision.value++
+  }
+  catch (cause) {
+    if (!active.signal.aborted)
+      error.value = errorMessageFrom(cause) ?? String(cause)
+  }
+  finally { writing.value = false }
+}
+
 async function connect() {
   const session = nimiSession.value
   if (!session)
@@ -161,21 +219,46 @@ async function connect() {
 </script>
 
 <template>
-  <aside v-if="nimiSession" class="fixed right-3 top-3 z-50 max-w-[calc(100vw-1.5rem)] rounded-xl bg-neutral-50 p-2 text-sm text-neutral-900 shadow-md dark:bg-neutral-900 dark:text-neutral-100">
-    <button type="button" :aria-expanded="expanded" class="px-2 py-1" @click="expanded = !expanded">
-      Nimi · {{ t(`stage.nimi.status.${status}`) }}
+  <aside v-if="nimiSession && (!panelOnly || expanded)" data-takes-pointer :class="entry && '!static !bg-transparent !shadow-none'" class="fixed right-3 top-3 z-50 max-w-[calc(100vw-1.5rem)] rounded-xl bg-neutral-50 p-2 text-sm text-neutral-900 shadow-md dark:bg-neutral-900 dark:text-neutral-100">
+    <button v-if="!entry && !panelOnly" type="button" :aria-expanded="expanded" :aria-label="`Nimi · ${t(`stage.nimi.status.${status}`)}`" :title="`Nimi · ${t(`stage.nimi.status.${status}`)}`" class="px-2 py-1" @click="expanded = !expanded">
+      <span v-if="compact" aria-hidden="true" class="i-mingcute:link-line block size-5" />
+      <span v-else>Nimi · {{ t(`stage.nimi.status.${status}`) }}</span>
     </button>
-    <button v-if="!scope && status !== 'checking'" type="button" class="px-2 py-1" :disabled="nimiSnapshot?.busy !== 'none' || status === 'connecting'" @click="connect">
-      {{ t('stage.nimi.connect') }}
+    <strong v-if="panelOnly" class="mr-4">Nimi · {{ t(`stage.nimi.status.${status}`) }}</strong>
+    <button v-if="panelOnly" type="button" class="float-right p-1" :aria-label="t('stage.nimi.close')" @click="expanded = false">
+      <span class="i-mingcute:close-line block size-5" />
     </button>
-    <div v-if="expanded" class="grid max-h-[70vh] max-w-80 gap-3 overflow-auto p-2">
-      <p>{{ t('stage.nimi.scope') }}</p>
+    <button v-if="(entry || expanded) && !scope && !nimiSnapshot?.pendingRevocation && !['checking', 'recovering', 'connecting'].includes(status)" type="button" class="rounded-lg bg-teal-700 px-4 py-2 text-white font-medium hover:bg-teal-800" :disabled="nimiSnapshot?.busy !== 'none' || status === 'connecting'" @click="connect">
+      {{ t(nimiSnapshot?.identity.status === 'signed-in' ? 'stage.nimi.connect' : 'stage.nimi.signIn') }}
+    </button>
+    <p v-if="entry && ['checking', 'recovering', 'connecting'].includes(status)" role="status">
+      {{ t(`stage.nimi.status.${status}`) }}
+    </p>
+    <button v-if="nimiSession.account.kind === 'app-session' && nimiSnapshot?.pendingRevocation" type="button" @click="nimiSession.account.signOut()">
+      {{ t('stage.nimi.finishSignOut') }}
+    </button>
+    <div v-if="expanded && !entry" class="grid max-h-[70vh] max-w-80 gap-3 overflow-auto p-2">
+      <p v-if="!scope">
+        {{ t('stage.nimi.draftOffline') }}
+      </p>
       <template v-if="scope">
+        <button type="button" class="text-start underline" @click="nimiPartnerListRevision++">
+          {{ t('stage.nimi.refreshPartners') }}
+        </button>
+        <h2 class="text-sm font-semibold">
+          {{ t('stage.nimi.airiModels') }}
+        </h2>
+        <button type="button" class="rounded-lg bg-teal-700 px-3 py-2 text-white font-medium" :disabled="!config || writing" @click="applyLocal">
+          {{ localCopy.title }} · {{ writing ? localCopy.savingLabel : localCopy.label }}
+        </button>
+        <p v-if="feedback" role="status">
+          {{ feedback }}
+        </p>
         <label>{{ t('stage.nimi.task') }}
           <select v-model="capability"><option v-for="c in nimiCapabilities" :key="c" :value="c">{{ t(`stage.nimi.tasks.${c.replace('.', '-')}`) }}</option></select>
         </label>
-        <p v-if="currentModel">
-          {{ currentModel }} · {{ current?.state }}
+        <p v-if="config" role="status">
+          {{ currentModel ? `${currentModel} · ` : '' }}{{ t(`stage.nimi.modelState.${modelState}`) }}
         </p>
         <label>{{ t('stage.nimi.source') }}
           <select v-model="route"><option v-for="r in ['local', 'cloud', 'external']" :key="r" :value="r">{{ t(`stage.nimi.routes.${r}`) }}</option></select>

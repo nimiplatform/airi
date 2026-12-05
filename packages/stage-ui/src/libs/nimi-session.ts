@@ -6,6 +6,9 @@ declare const __AIRI_NIMI_DESKTOP__: boolean
 
 export const nimiSession = shallowRef<NimiAppSession>()
 export const nimiSnapshot = shallowRef<NimiAppSessionSnapshot>()
+export const nimiModelSettingsOpen = shallowRef(false)
+export const nimiChatModelReady = shallowRef(false)
+export const nimiPartnerListRevision = shallowRef(0)
 export const nimiCapabilities = ['text.generate', 'audio.synthesize', 'audio.transcribe'] as const
 export type AiriCapability = typeof nimiCapabilities[number]
 

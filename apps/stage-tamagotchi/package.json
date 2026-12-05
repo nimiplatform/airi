@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/stage-tamagotchi",
   "type": "module",
-  "version": "0.15.5",
+  "version": "0.15.6-nimi.1",
   "private": true,
   "description": "LLM powered virtual character",
   "author": {
@@ -45,7 +45,7 @@
     "@auv-js/cli": "catalog:",
     "@auv-js/sdk": "catalog:",
     "@ergosphere-it/electron": "catalog:",
-    "@nimiplatform/kit": "^0.24.0-rc.31",
+    "@nimiplatform/kit": "^0.24.0-rc.32",
     "@proj-airi/electron-native-backdrop": "workspace:^",
     "@xsai-apple-speech/transcription-native": "catalog:",
     "@xsai-apple-vision/vision-native": "catalog:",

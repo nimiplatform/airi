@@ -3,7 +3,7 @@ import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '@
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
-import type { ChatDraftHandover } from '../../shared/eventa'
+import type { CharacterChatDraft } from '../../shared/eventa'
 
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
@@ -306,7 +306,7 @@ async function handleRetryMessage(index: number) {
   })
 }
 
-function fileFromBase64(attachment: ChatDraftHandover['attachments'][number]) {
+function fileFromBase64(attachment: CharacterChatDraft['attachments'][number]) {
   const bytes = Uint8Array.from(atob(attachment.data), character => character.charCodeAt(0))
   return new File([bytes], attachment.name, { type: attachment.mimeType })
 }
@@ -317,7 +317,7 @@ function fileFromBase64(attachment: ChatDraftHandover['attachments'][number]) {
  * the content before it is captured. Returns `undefined` when this window
  * shows no conversation.
  */
-async function snapshotDraft(): Promise<ChatDraftHandover | undefined> {
+async function snapshotDraft(): Promise<CharacterChatDraft | undefined> {
   await until(pendingImages).toBe(0)
   if (!activeSessionId.value)
     return undefined
@@ -346,7 +346,7 @@ async function snapshotDraft(): Promise<ChatDraftHandover | undefined> {
  * draft came from. A window that selects nothing in time does not restore, and
  * the mode switch keeps the window that still holds the content.
  */
-async function restoreDraft(draft: ChatDraftHandover): Promise<boolean> {
+async function restoreDraft(draft: CharacterChatDraft): Promise<boolean> {
   await until(activeSessionId).toMatch(Boolean, { timeout: 5000 })
   if (!activeSessionId.value)
     return false

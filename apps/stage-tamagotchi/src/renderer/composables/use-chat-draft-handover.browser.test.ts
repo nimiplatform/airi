@@ -1,8 +1,13 @@
 import type { createContext } from '@moeru/eventa'
+import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/kit/core/app-session'
 
-import type { ChatDraftHandover } from '../../shared/eventa'
+import type { CharacterChatDraft, ChatDraftHandover } from '../../shared/eventa'
 
 import { defineInvoke } from '@moeru/eventa'
+import { nimiSession, nimiSnapshot } from '@proj-airi/stage-ui/libs/nimi-session'
+import { useNimiPartnerChatStore } from '@proj-airi/stage-ui/stores/nimi-partner-chat'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
+import { createPinia, disposePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { defineComponent } from 'vue'
@@ -32,14 +37,19 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
 
 const draft: ChatDraftHandover = { sessionId: 'session', text: 'unsent', attachments: [] }
 
-async function mountHandover(composer: { snapshotDraft: () => Promise<ChatDraftHandover | undefined>, restoreDraft: (draft: ChatDraftHandover) => Promise<boolean> }) {
+async function mountHandover(composer: { snapshotDraft: () => Promise<CharacterChatDraft | undefined>, restoreDraft: (draft: CharacterChatDraft) => Promise<boolean> }) {
+  const pinia = createPinia()
   const screen = await render(defineComponent({
     setup() {
       useChatDraftHandover(composer)
       return () => null
     },
-  }))
-  onTestFinished(() => screen.unmount())
+  }), { global: { plugins: [pinia] } })
+  onTestFinished(() => {
+    screen.unmount()
+    disposePinia(pinia)
+  })
+  return pinia
 }
 
 describe('useChatDraftHandover', () => {
@@ -61,6 +71,44 @@ describe('useChatDraftHandover', () => {
 
     const collectDraft = defineInvoke(mocks.context!, electronChatWindowCollectDraft)
     await expect(collectDraft()).resolves.toEqual(draft)
+  })
+
+  it('carries a partner draft only to a window with the same partner selected', async () => {
+    const lifetime = new AbortController()
+    const scope = {
+      signal: lifetime.signal,
+      client: {
+        agents: { listReferences: async () => [{ agentBinding: 'west', agentHandle: 'handle-west', displayName: 'West', avatarUrl: null }] },
+        conversation: { open: async () => { throw new Error('Conversation offline') } },
+      },
+    } as unknown as NimiAppScope
+    nimiSession.value = {} as NimiAppSession
+    nimiSnapshot.value = {
+      identity: { status: 'signed-in', user: null, signal: lifetime.signal, viewKey: 'owner' },
+      runtime: { status: 'connected', scope },
+    } as NimiAppSessionSnapshot
+    onTestFinished(() => {
+      lifetime.abort()
+      nimiSession.value = undefined
+      nimiSnapshot.value = undefined
+      localStorage.removeItem('airi/nimi/selected-partner')
+    })
+    const restoreCharacter = vi.fn(async () => true)
+    const pinia = await mountHandover({ snapshotDraft: async () => draft, restoreDraft: restoreCharacter })
+    const partners = useNimiPartnersStore(pinia)
+    partners.binding = 'west'
+    const chat = useNimiPartnerChatStore(pinia)
+    chat.draft = 'Which pier?'
+    const collect = defineInvoke(mocks.context!, electronChatWindowCollectDraft)
+    await expect(collect()).resolves.toEqual({ partnerBinding: 'west', text: 'Which pier?' })
+    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: 'east', text: 'Wrong partner' })
+    mocks.context!.emit(electronChatWindowDraftOffered, undefined)
+    await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenLastCalledWith({ restored: false }))
+    expect(chat.draft).toBe('Which pier?')
+    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: 'west', text: 'Meet at the west pier' })
+    mocks.context!.emit(electronChatWindowDraftOffered, undefined)
+    await vi.waitFor(() => expect(chat.draft).toBe('Meet at the west pier'))
+    expect(restoreCharacter).not.toHaveBeenCalled()
   })
 
   // A switch can move the chat to a window that is already open, such as the window of the saved mode while the

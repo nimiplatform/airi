@@ -31,6 +31,7 @@ import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
+import { isNimiSession } from '../../libs/nimi-session'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../../libs/sync-runner'
@@ -197,7 +198,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   const { userId } = storeToRefs(authStore)
   const syncPreferences = useSyncPreferencesStore()
   /** Cloud sync is a device choice, on by default. The sync section of the account settings owns it. */
-  const cloudSyncEnabled = computed(() => syncPreferences.isEnabled('character-cards'))
+  const cloudSyncEnabled = computed(() => !isNimiSession() && syncPreferences.isEnabled('character-cards'))
   const displayModels = useDisplayModelsStore()
 
   const cards = useLocalStorageManualReset<Map<string, AiriCard>>('airi-cards', new Map(), { listenToStorageChanges: false })

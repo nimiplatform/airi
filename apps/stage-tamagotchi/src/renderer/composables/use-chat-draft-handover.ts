@@ -1,17 +1,20 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import type { ChatDraftHandover } from '../../shared/eventa'
+import type { CharacterChatDraft, ChatDraftHandover } from '../../shared/eventa'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useNimiPartnerChatStore } from '@proj-airi/stage-ui/stores/nimi-partner-chat'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
+import { until } from '@vueuse/core'
 import { onMounted, onScopeDispose, toValue } from 'vue'
 
 import { electronChatWindowCollectDraft, electronChatWindowDraftOffered, electronChatWindowDraftSettled, electronChatWindowTakeDraft } from '../../shared/eventa'
 
 /** The composer of a chat window, as `InteractiveArea` exposes it. */
 interface DraftComposer {
-  snapshotDraft: () => Promise<ChatDraftHandover | undefined>
-  restoreDraft: (draft: ChatDraftHandover) => Promise<boolean>
+  snapshotDraft: () => Promise<CharacterChatDraft | undefined>
+  restoreDraft: (draft: CharacterChatDraft) => Promise<boolean>
 }
 
 /**
@@ -33,9 +36,35 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
   const takeDraft = useElectronEventaInvoke(electronChatWindowTakeDraft)
   const settleDraft = useElectronEventaInvoke(electronChatWindowDraftSettled)
 
+  const partners = useNimiPartnersStore()
+  const chat = useNimiPartnerChatStore()
+
+  async function collect(): Promise<ChatDraftHandover | undefined> {
+    if (partners.partnerMode)
+      return { partnerBinding: partners.binding, text: chat.draft }
+    return toValue(composer)?.snapshotDraft()
+  }
+
+  async function restore(draft: ChatDraftHandover) {
+    if (!('partnerBinding' in draft))
+      return !partners.partnerMode && (await toValue(composer)?.restoreDraft(draft) ?? false)
+    if (!partners.partnerMode || partners.binding !== draft.partnerBinding)
+      return false
+    if (!draft.text) {
+      chat.draft = ''
+      return true
+    }
+    // A newly opened window must resolve the binding in its own Runtime session.
+    await until(() => partners.selected?.agentBinding).toBe(draft.partnerBinding, { timeout: 5000 })
+    if (partners.selected?.agentBinding !== draft.partnerBinding)
+      return false
+    chat.draft = draft.text
+    return true
+  }
+
   // Registered during setup, so a switch that starts as soon as the page
   // shows can already collect from it.
-  onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronChatWindowCollectDraft, async () => toValue(composer)?.snapshotDraft()))
+  onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronChatWindowCollectDraft, collect))
 
   let receiving = Promise.resolve()
 
@@ -44,7 +73,7 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
     receiving = receiving
       .then(async () => {
         const draft = await takeDraft()
-        const restored = !draft || (await toValue(composer)?.restoreDraft(draft) ?? false)
+        const restored = !draft || await restore(draft)
         await settleDraft({ restored })
       })
       // The switch gives up on a window that reports nothing, so a failed call only needs a record.
@@ -61,4 +90,6 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
     // and the call above takes its draft.
     stopOffers = getElectronEventaContext().on(electronChatWindowDraftOffered, () => void receiveDraft())
   })
+
+  return { collect, restore }
 }

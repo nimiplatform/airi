@@ -1,0 +1,81 @@
+import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/kit/core/app-session'
+
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
+import { expect, it, vi } from 'vitest'
+
+import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
+import { useNimiPartnerChatStore } from './nimi-partner-chat'
+import { useNimiPartnersStore } from './nimi-partners'
+
+it('keeps one draft and one pending send across chat views and releases the transcript on disconnect', async () => {
+  const pinia = setActivePinia(createPinia())
+  const lifetime = new AbortController()
+  const cancel = Promise.withResolvers<void>()
+  const accepted = Promise.withResolvers<{ turnId: string }>()
+  const send = vi.fn(() => accepted.promise)
+  const scope = {
+    signal: lifetime.signal,
+    viewKey: 'test',
+    client: {
+      agents: { listReferences: async () => [{ agentBinding: 'partner-west', agentHandle: 'current-west', displayName: 'West', avatarUrl: null }] },
+      conversation: {
+        open: async () => ({ conversationAnchorId: 'west-conversation', activeTurnId: null }),
+        subscribe: async () => ({
+          async* [Symbol.asyncIterator]() {
+            await cancel.promise
+          },
+          cancel: async () => cancel.resolve(),
+        }),
+        snapshot: async () => ({
+          conversationAnchorId: 'west-conversation',
+          throughSequence: '2',
+          turns: [],
+          actions: [],
+          voices: [],
+          truncatedBefore: false,
+          state: { textTurnId: null, freeContactEnabled: false, maxFollowUpTurns: 8, pendingFollowUp: null },
+          messages: [{ messageId: 'note', turnId: 'turn', role: 'assistant', partial: false, parts: [{ kind: 'text', text: 'West pier at dusk' }] }],
+        }),
+        send,
+      },
+    },
+  } as unknown as NimiAppScope
+  nimiSession.value = {} as NimiAppSession
+  nimiSnapshot.value = {
+    identity: { status: 'signed-in', viewKey: 'test', user: null, signal: lifetime.signal },
+    runtime: { status: 'connected', scope },
+  } as NimiAppSessionSnapshot
+  try {
+    const partners = useNimiPartnersStore(pinia)
+    await vi.waitFor(() => expect(partners.state?.status).toBe('select-reference'))
+    partners.binding = 'partner-west'
+    const chat = useNimiPartnerChatStore()
+    await vi.waitFor(() => expect(partners.state?.messages[0]?.text).toBe('West pier at dusk'))
+    chat.draft = 'Which pier?'
+    const pending = chat.send()
+    const remounted = useNimiPartnerChatStore()
+    expect(remounted.draft).toBe('Which pier?')
+    expect(remounted.canSend).toBe(false)
+    await remounted.send()
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      agentHandle: 'current-west',
+      conversationAnchorId: 'west-conversation',
+      requestId: expect.any(String),
+      parts: [{ kind: 'text', text: 'Which pier?' }],
+    })
+    lifetime.abort()
+    expect(partners.state?.messages).toBeUndefined()
+    accepted.resolve({ turnId: 'next-turn' })
+    await pending
+    expect(chat.draft).toBe('Which pier?')
+    partners.binding = ''
+    expect(chat.draft).toBe('')
+  }
+  finally {
+    cancel.resolve()
+    disposePinia(pinia)
+    nimiSession.value = undefined
+    nimiSnapshot.value = undefined
+    localStorage.removeItem('airi/nimi/selected-partner')
+  }
+})

@@ -20,6 +20,7 @@ import {
 } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings/runtime'
 import { WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useCanvasPixelIsTransparentAtPoint } from '@proj-airi/stage-ui/composables/canvas-alpha'
+import { useNimiPartnerStage } from '@proj-airi/stage-ui/composables/use-nimi-partner-stage'
 import { useVoiceListening } from '@proj-airi/stage-ui/composables/voice-input-mode'
 import { FULLSCREEN_WORKSPACE_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
@@ -64,12 +65,13 @@ const widgetStageRef = ref<InstanceType<typeof WidgetStage>>()
 // paints, so it can read the desktop showing through behind the character.
 useScreenAmbientLight({ stageCanvas: () => widgetStageRef.value?.canvasElement() })
 const stageCanvas = toRef(() => widgetStageRef.value?.canvasElement())
+const partnerStage = useNimiPartnerStage()
 const componentStateStage = ref<'pending' | 'loading' | 'mounted'>('pending')
 const stageMounted = computed(() => componentStateStage.value === 'mounted')
 // A stage that fails to render never reaches `mounted`, so the loading overlay would
 // keep covering the error surface. The error event ends the wait instead.
 const stageError = shallowRef<Error>()
-const isLoading = computed(() => !stageMounted.value && !stageError.value)
+const isLoading = computed(() => !partnerStage.value && !stageMounted.value && !stageError.value)
 
 const isIgnoringMouseEvents = ref(false)
 const shouldFadeOnCursorWithin = ref(false)
@@ -109,7 +111,9 @@ const isTransparentByThreeExact = useThreeSceneIsTransparentAtPoint(
 )
 
 const settingsStore = useSettings()
-const { alwaysOnTop, stageModelRenderer, stageModelSelectedUrl } = storeToRefs(settingsStore)
+const { alwaysOnTop, stageModelRenderer: cardRenderer, stageModelSelectedUrl: cardUrl } = storeToRefs(settingsStore)
+const stageModelRenderer = computed(() => partnerStage.value ? partnerStage.value.model?.renderer : cardRenderer.value)
+const stageModelSelectedUrl = computed(() => partnerStage.value ? partnerStage.value.model?.url : cardUrl.value)
 function handleStageRenderError(error: Error) {
   stageError.value = error
 }
@@ -730,6 +734,7 @@ const cursorPosition = computed(() => ({
         <WidgetStage
           ref="widgetStageRef"
           v-model:state="componentStateStage"
+          :partner-stage="partnerStage"
           h-full w-full
           flex-1
           :cursor-position="cursorPosition"

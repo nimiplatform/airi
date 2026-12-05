@@ -2,6 +2,7 @@
 import type { ChatComposerController, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
 
 import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { isNimiSession, nimiModelSettingsOpen, nimiSnapshot } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
@@ -173,7 +174,13 @@ watch(replyTarget, async (target) => {
       'w-0 min-w-full',
     ]"
   >
-    <ChatProviderSetupCallout @configure="router.push('/settings/providers')" @sign-in="authStore.requestLogin()" />
+    <div v-if="isNimiSession()" role="status" class="px-3 py-2 text-sm">
+      <button v-if="nimiSnapshot?.runtime.status === 'connected'" class="underline" type="button" @click="nimiModelSettingsOpen = true">
+        {{ t('stage.nimi.configureChat') }}
+      </button>
+      <span v-else>{{ t('stage.nimi.draftOffline') }}</span>
+    </div>
+    <ChatProviderSetupCallout v-else @configure="router.push('/settings/providers')" @sign-in="authStore.requestLogin()" />
   </div>
   <div v-else-if="chatArchived" :class="['mb-1 px-2', 'w-0 min-w-full']">
     <ChatArchivedSessionCallout />
@@ -280,7 +287,7 @@ watch(replyTarget, async (target) => {
         <ChatSendButton
           v-else
           v-model:send-mode="sendMode"
-          :disabled="voiceRecording || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
+          :disabled="!chatReady || chatArchived || voiceRecording || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
           :button-class="[composerActionButtonClass, 'bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-40']"
           @send="handleSend"
         />

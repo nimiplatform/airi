@@ -10,6 +10,7 @@ import { useCharacterPreviews } from '../../composables/use-character-previews'
 import { useAuthStore } from '../../stores/auth'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
+import { useNimiPartnersStore } from '../../stores/nimi-partners'
 import { useListReorderMotion } from '../scenarios/chat/composables/use-list-reorder-motion'
 
 const props = withDefaults(defineProps<{
@@ -34,7 +35,8 @@ const emit = defineEmits<{
    * example the floating chat opens the last chat of the character.
    */
   select: [characterId: string]
-  /** The user asked for the character management page. The host opens it, because each app opens settings its own way. */
+  partner: []
+  /** The host opens its character management page. */
   manage: []
   /** The user asked to edit a character from the menu of its avatar. The host opens the page of that character. */
   edit: [characterId: string]
@@ -44,6 +46,7 @@ const { t } = useI18n()
 const { cards, activeCardId } = storeToRefs(useAiriCardStore())
 const { sessionMetas } = storeToRefs(useChatSessionStore())
 const { userId } = storeToRefs(useAuthStore())
+const partners = useNimiPartnersStore()
 const previews = useCharacterPreviews()
 
 /** The time of the latest visible conversation of each character. */
@@ -60,14 +63,34 @@ const lastActivityByCharacter = computed(() => {
 })
 
 // Characters with a recent conversation come first. Characters without one keep the card order.
-const entries = computed(() => Array.from(cards.value, ([id, card], order) => ({
+const cardEntries = computed(() => Array.from(cards.value, ([id, card], order) => ({
   id,
   name: card.name,
   preview: previews.value.get(id),
-  onStage: id === activeCardId.value,
+  onStage: !partners.partnerMode && id === activeCardId.value,
+  partner: false,
   lastActivity: lastActivityByCharacter.value.get(id) ?? 0,
   order,
 })).sort((first, second) => second.lastActivity - first.lastActivity || first.order - second.order))
+
+const entries = computed(() => [
+  ...cardEntries.value,
+  ...(partners.state?.references ?? []).map(ref => ({
+    id: ref.agentBinding,
+    name: ref.displayName,
+    preview: ref.avatarUrl ?? undefined,
+    onStage: partners.binding === ref.agentBinding,
+    partner: true,
+  })),
+])
+
+function pick(entry: { id: string, partner: boolean }) {
+  partners.binding = entry.partner ? entry.id : ''
+  if (entry.partner)
+    emit('partner')
+  else
+    emit('select', entry.id)
+}
 
 const floating = computed(() => props.variant === 'floating')
 const island = computed(() => props.variant === 'island')
@@ -125,7 +148,9 @@ function trackBlur(event: FocusEvent) {
 }
 
 /** The name of a character for its tooltip and its accessible name. The character on the stage says so in words. */
-function labelOf(entry: { name: string, onStage: boolean }) {
+function labelOf(entry: { name: string, onStage: boolean, partner: boolean }) {
+  if (entry.partner)
+    return t('stage.nimi.partnerLabel', { name: entry.name })
   return entry.onStage ? t('stage.character-switcher.on-stage', { name: entry.name }) : entry.name
 }
 
@@ -241,8 +266,8 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
               (open || variant === 'docked') && entry.onStage ? 'bg-neutral-500/15' : '',
               variant === 'docked' && !entry.onStage && menuCharacterId === entry.id ? 'bg-neutral-500/10' : '',
             ]"
-          @click="emit('select', entry.id)"
-          @contextmenu="openMenu($event, entry.id)"
+          @click="pick(entry)"
+          @contextmenu="!entry.partner && openMenu($event, entry.id)"
         >
           <!-- Display model previews are portrait. Align them to the top so the circle keeps the head. -->
           <Avatar
@@ -266,11 +291,14 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
               entry.onStage ? 'font-semibold text-neutral-900 dark:text-neutral-50' : 'font-medium text-neutral-600 dark:text-neutral-300',
             ]"
           >
-            {{ entry.name }}
+            {{ entry.partner ? t('stage.nimi.partnerLabel', { name: entry.name }) : entry.name }}
           </span>
         </BasicButton>
       </Tooltip>
     </div>
+    <button v-if="partners.state?.status === 'failed'" type="button" :title="partners.state.error || t('stage.nimi.refreshPartners')" :aria-label="t('stage.nimi.refreshPartners')" class="size-8 shrink-0" @click="partners.refresh()">
+      <span class="i-mingcute:refresh-2-line inline-block size-4" />
+    </button>
     <DropdownMenu
       v-if="props.editable"
       v-model:open="menuOpen"

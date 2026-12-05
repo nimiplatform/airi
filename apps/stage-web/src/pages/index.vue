@@ -2,6 +2,7 @@
 import Header from '@proj-airi/stage-layouts/components/Layouts/Header.vue'
 import InteractiveArea from '@proj-airi/stage-layouts/components/Layouts/InteractiveArea.vue'
 import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/MobileInteractiveArea.vue'
+import NimiPartnerChat from '@proj-airi/stage-ui/components/nimi-partner-chat.vue'
 
 import { BackgroundProvider } from '@proj-airi/stage-layouts/components/Backgrounds'
 import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
@@ -9,8 +10,11 @@ import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
 import { CharacterRail, HoloCoupon } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
+import { useNimiPartnerStage } from '@proj-airi/stage-ui/composables/use-nimi-partner-stage'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
+import { nimiModelSettingsOpen, nimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
@@ -20,6 +24,8 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+const partners = useNimiPartnersStore()
+const partnerStage = useNimiPartnerStage()
 const paused = ref(false)
 const modelRenderState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const modelRenderError = ref<Error>()
@@ -64,7 +70,8 @@ const stageSurfaceStyle = computed(() => isMobile.value
 const backgroundStore = useBackgroundStore()
 const { selectedOption, sampledColor } = storeToRefs(backgroundStore)
 const backgroundSurface = useTemplateRef<InstanceType<typeof BackgroundProvider>>('backgroundSurface')
-const { stageModelRenderer } = storeToRefs(useSettings())
+const { stageModelRenderer: cardRenderer } = storeToRefs(useSettings())
+const stageModelRenderer = computed(() => partnerStage.value ? partnerStage.value.model?.renderer : cardRenderer.value)
 
 const { syncBackgroundTheme } = useBackgroundThemeColor({ backgroundSurface, selectedOption, sampledColor })
 onMounted(() => syncBackgroundTheme())
@@ -104,20 +111,24 @@ const { activateCharacter } = useCharacterActivation()
     >
       <!-- header -->
       <div :class="['w-full gap-2 px-0 py-1 md:px-3 md:py-3']">
-        <Header :class="['hidden md:flex']" />
+        <Header :class="['hidden md:flex']">
+          <button v-if="nimiSession" type="button" aria-label="Nimi" :aria-expanded="nimiModelSettingsOpen" class="size-9 rounded-full" @click="nimiModelSettingsOpen = !nimiModelSettingsOpen">
+            <span class="i-mingcute:link-line inline-block size-5" />
+          </button>
+        </Header>
       </div>
       <!-- page -->
       <div :class="['relative flex flex-1 flex-row gap-x-2 gap-y-0 <md:flex-col']">
-        <div :class="['relative min-w-1/2 flex-1']">
+        <div class="stage-character relative min-w-1/2 flex-1">
           <div
-            v-if="!isMobile || stageModelRenderer !== 'live2d'"
+            v-if="stageModelRenderer && (!isMobile || stageModelRenderer !== 'live2d')"
             :class="[
               'absolute z-15 px-3',
               isMobile ? 'left-0' : 'left-18',
               stageModelRenderer === 'live2d' ? 'top-0 h-full py-[20vh]' : 'top-1/2 -translate-y-1/2',
             ]"
           >
-            <ViewControlSlider />
+            <ViewControlSlider :renderer="stageModelRenderer" />
           </div>
           <CharacterRail
             v-if="!isMobile"
@@ -127,6 +138,7 @@ const { activateCharacter } = useCharacterActivation()
           />
           <WidgetStage
             v-model:state="modelRenderState"
+            :partner-stage="partnerStage"
             :class="['h-full w-full']"
             :cursor-position="cursorPosition"
             :enable-orbit-controls="!isMobile"
@@ -136,13 +148,15 @@ const { activateCharacter } = useCharacterActivation()
           />
         </div>
         <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
-        <InteractiveArea v-if="!isMobile" :class="['absolute right-4 h-[85dvh] w-[min(440px,45%)] flex flex-col']" />
+        <NimiPartnerChat v-if="!isMobile && partners.partnerMode" class="absolute right-4 h-[85dvh]! w-[min(440px,45%)]!" />
+        <InteractiveArea v-else-if="!isMobile" :class="['absolute right-4 h-[85dvh] w-[min(440px,45%)] flex flex-col']" />
       </div>
       <HoloCoupon />
     </div>
     <Teleport to="body">
       <MobileInteractiveArea
         v-if="isMobile"
+        :partner-stage="partnerStage"
         @settings-open="handleSettingsOpen"
         @stage-viewport-change="stageViewport = $event"
       />
@@ -157,3 +171,11 @@ meta:
   stageTransition:
     name: bubble-wave-out
 </route>
+
+<style scoped>
+@media (min-width: 768px) and (max-width: 1120px) {
+  .stage-character {
+    margin-inline-end: min(440px, 45vw);
+  }
+}
+</style>

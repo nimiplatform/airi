@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { StageModelRenderer } from '../../stores/settings/stage-model'
+
 import {
   defaultControlConfig as threeControlConfig,
   formatter as threeFormatter,
@@ -16,7 +18,9 @@ import {
 } from '../../stores/live2d'
 import { useSettingsStageModel } from '../../stores/settings/stage-model'
 
-const { stageModelRenderer } = storeToRefs(useSettingsStageModel())
+const props = defineProps<{ renderer?: StageModelRenderer }>()
+const { stageModelRenderer: cardRenderer } = storeToRefs(useSettingsStageModel())
+const stageModelRenderer = computed(() => props.renderer ?? cardRenderer.value)
 const live2d = useL2dViewControl()
 const three = useThreeViewControl()
 const { sceneMutationLocked } = storeToRefs(useModelStore())

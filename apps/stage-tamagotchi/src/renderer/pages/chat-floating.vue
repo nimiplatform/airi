@@ -6,6 +6,7 @@ import type { ChatFloatingState, ChatWindowPreferences } from '../../shared/even
 import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
 
 import NimiConnection from '@proj-airi/stage-ui/components/nimi-connection.vue'
+import NimiPartnerChat from '@proj-airi/stage-ui/components/nimi-partner-chat.vue'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
@@ -15,6 +16,7 @@ import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-char
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
 import { useCharacterLastChatsStore } from '@proj-airi/stage-ui/stores/chat/character-last-chats'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { Dock, DockButton, dockItemClasses, DockSeparator, Tooltip, TransitionBud } from '@proj-airi/ui'
 import { refDebounced, useElementSize, useEventListener, useFocusWithin, useLocalStorage, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
@@ -62,10 +64,15 @@ const { t } = useI18n()
  * The panel has two levels: the conversations of the character on the stage, and the open conversation. The list
  * pushes in from the start. A conversation that the list opens pushes back in from the end.
  */
+const partners = useNimiPartnersStore()
 const listOpen = shallowRef(false)
 const listLevel = useTemplateRef<HTMLElement>('list-level')
 // The list takes the focus when it opens, so Escape reaches the content. The button that opened it is often in the
 // conversation, which turns inert and drops the focus to the page.
+watch(() => partners.partnerMode, (active) => {
+  if (active)
+    listOpen.value = false
+})
 watch(listOpen, async (open) => {
   await nextTick()
   if (open && !listLevel.value?.contains(document.activeElement))
@@ -133,7 +140,7 @@ const shellMoving = shell.moving
 
 // A change of the layout turns the buttons. The dock holds the grip, so it stays as it is until a drag has ended.
 const { layout: dockLayout, standIn: dockStandIn, open: dockOpenInTurn } = useChatDockTurn({
-  wanted: () => moving.value ? undefined : { feed: state.value.danmaku, vertical: attached.value, onLeft: characterOnLeft.value },
+  wanted: () => moving.value ? undefined : { feed: !partners.partnerMode && state.value.danmaku, vertical: attached.value, onLeft: characterOnLeft.value },
   visible: () => contentShown.value && !listOpen.value && reducedMotion.value !== 'reduce',
   dock: layout => layout.feed ? dockElement.value : islandInstance.value?.$el as HTMLElement | undefined,
   pill: () => dockPill.value,
@@ -341,6 +348,11 @@ function opensOnPick(sessionId: string | undefined, characterId: string): sessio
 /** The number of the latest pick on the rail. A pick that a newer one overtakes selects no chat. */
 let latestPick = 0
 
+function showPartnerChat() {
+  latestPick++
+  listOpen.value = false
+}
+
 /**
  * Puts a character of the rail on the stage, with or without a chat, so the user can talk to it by voice at once. The
  * list then shows its conversations, so the user can pick one.
@@ -370,7 +382,7 @@ const chatLevel = useTemplateRef<HTMLElement>('chat-level')
 // A swipe to the right goes back from the conversation to the list. The message feed is transparent, so it has no swipe.
 const { progress: backProgress, tracking: swipingBack } = useSwipeBack({
   level: chatLevel,
-  enabled: () => !danmaku.value && !listOpen.value,
+  enabled: () => !partners.partnerMode && !danmaku.value && !listOpen.value,
   onBack: () => {
     listOpen.value = true
   },
@@ -815,6 +827,7 @@ const gripListeners = {
             :class="['min-h-0 flex-1']"
             editable
             @select="selectCharacter"
+            @partner="showPartnerChat"
             @edit="characterId => openCharacterPage(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
             @manage="openCharacterPage('/settings/airi-card')"
           />
@@ -848,6 +861,7 @@ const gripListeners = {
             @transitionend.self="hitTest()"
           >
             <ChatSessionsDrawer
+              v-if="!partners.partnerMode"
               v-model="listOpen"
               desktop-mode="floating"
               desktop
@@ -873,14 +887,15 @@ const gripListeners = {
             <div v-if="!danmaku" :class="['pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 p-2 pb-1']">
               <div :class="['pointer-events-auto mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="conversation-island" variant="blurry" size="md" :class="['min-w-0']">
-                  <ChatConversationButton layout="names" @click="listOpen = true" />
+                  <span v-if="partners.partnerMode" class="px-2 py-1 font-semibold">{{ partners.selected?.displayName || t('stage.nimi.partners') }}</span>
+                  <ChatConversationButton v-else layout="names" @click="listOpen = true" />
                 </Dock>
               </div>
               <div :class="['pointer-events-auto shrink-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="chat-island" variant="blurry" size="md">
-                  <NimiConnection class="airi-chat-nimi" />
-                  <ChatSpeechMuteButton variant="dock" />
-                  <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
+                  <NimiConnection compact class="airi-chat-nimi" />
+                  <ChatSpeechMuteButton v-if="!partners.partnerMode" variant="dock" />
+                  <DockButton v-if="!partners.partnerMode" v-bind="danmakuControl" @click="toggleDanmaku" />
                   <ChatWindowStyleMenu variant="dock" />
                 </Dock>
               </div>
@@ -922,12 +937,13 @@ const gripListeners = {
                     The conversation button opens the list of the conversations on the panel, with the window buttons and
                     the characters beside it. Its title is the only part of the dock that shrinks.
                   -->
-                  <ChatConversationButton :layout="verticalDock ? 'avatar' : 'title'" :mirrored="dockMirrored" @click="listOpen = true" />
+                  <span v-if="partners.partnerMode" class="px-2 font-semibold">{{ partners.selected?.displayName || t('stage.nimi.partners') }}</span>
+                  <ChatConversationButton v-else :layout="verticalDock ? 'avatar' : 'title'" :mirrored="dockMirrored" @click="listOpen = true" />
                   <DockSeparator />
                   <div :class="['flex shrink-0 items-center', verticalDock ? 'flex-col' : dockMirrored ? 'flex-row-reverse' : '']">
-                    <NimiConnection class="airi-chat-nimi" />
-                    <ChatSpeechMuteButton variant="dock" />
-                    <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
+                    <NimiConnection compact class="airi-chat-nimi" />
+                    <ChatSpeechMuteButton v-if="!partners.partnerMode" variant="dock" />
+                    <DockButton v-if="!partners.partnerMode" v-bind="danmakuControl" @click="toggleDanmaku" />
                     <DockButton v-bind="pinControl" @click="togglePinned">
                       <ChatPinIcon :together="attached" :pressed="pinControl.pressed" :class="['size-4']" />
                     </DockButton>
@@ -964,7 +980,9 @@ const gripListeners = {
                 TODO: When Windows and Linux draw native glass behind a transparent window, the floating panel there can
                 use the chat window surfaces too. Then `glassBackdrop` only needs to check the danmaku feed.
               -->
+              <NimiPartnerChat v-if="partners.partnerMode" hide-heading class="pointer-events-auto pt-14!" />
               <InteractiveArea
+                v-else
                 ref="interactive-area"
                 v-model:composer-folded="composerFolded"
                 floating

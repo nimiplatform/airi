@@ -1,11 +1,13 @@
 app_id: io.github.nimiplatform.airi
 public_slug: airi
 display_name: AIRI
-version: 0.15.5
+version: 0.15.6-nimi.1
 profile: standalone
 manifest_role: submitted-input
 app_access:
   - runtime.consume
+  - agent.local
+  - agent.configure
 capability_contract_refs:
   - text.generate
   - audio.synthesize
@@ -143,3 +145,17 @@ metadata:
           alt:
             en: Iru stands on the left. The desktop chat shows the connected Nimi status, a Chinese question, and Iru’s reply about learning by trying.
             zh: 左边是角色 Iru，右边的桌面聊天窗口显示 Nimi 已连接，并保留画画请求与中文鼓励回复。
+        - id: web-lantern-shop
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/web-lantern-shop.webp
+          title:
+            en: A welcome from Starlamp
+            zh: 来自星灯修理铺的问候
+          caption:
+            en: In the web chat, Iru writes a welcome for an imaginary lantern repair shop. Open the conversation again to read the sign.
+            zh: 在网页舞台上，Iru 为虚构的星灯修理铺写下欢迎词。下次打开这段对话，还能看到这块招牌。
+          alt:
+            en: Iru on the left of the web stage. The chat panel on the right shows the Starlamp Lantern Repair Shop sign and its line about each star shining a little brighter.
+            zh: 网页舞台左侧是角色 Iru，右侧的对话中显示星灯修理铺的英文招牌，写着每颗星星都会更明亮一些。

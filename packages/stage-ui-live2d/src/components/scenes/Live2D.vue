@@ -27,6 +27,7 @@ const props = withDefaults(defineProps<{
   context?: Live2DContext
   modelSrc?: string
   modelId?: string
+  modelFile?: File
   /** Scene painted inside the canvas, behind the model. */
   backgroundUrl?: string | null
 
@@ -256,6 +257,7 @@ defineExpose({
         v-model:state="componentStateModel"
         :model-src="modelSrc"
         :model-id="modelId"
+        :model-file="modelFile"
         :app="app"
         :mouth-open-size="mouthOpenSize"
         :now-speaking="nowSpeaking"

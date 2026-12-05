@@ -479,6 +479,28 @@ notifications:
       body-no-retry: Update your payment method to keep {plan}.
 
 nimi:
+  partners: Nimi partners
+  partnerLabel: '{name} · Nimi partner'
+  partnerMessage: Message your partner
+  partnerNeedsModel: Choose a text model in the partner settings in Nimi Home.
+  airiModels: Models for AIRI characters
+  partnerMedia: Media message
+  appearanceLoading: Loading appearance…
+  appearanceFailed: The appearance could not be loaded. Chat is available.
+  noAppearance: No stage model selected for this partner.
+  close: Close Nimi settings
+  partnersUnavailable: Open Nimi settings to reload your partners.
+  refreshPartners: Refresh Nimi partners
+  signIn: Sign in with Nimi Home
+  finishSignOut: Retry sign-out
+  about: About AIRI
+  draftOffline: You can keep writing here. Reconnect to Nimi Home to send.
+  configureChat: Choose a ready chat model
+  modelState:
+    ready: Ready
+    missing: Not configured
+    blocked: Configured · blocked
+    unavailable: Configured · unavailable
   voicePreview:
     voice: Voice for reading aloud
     modelVoice: Leave voice unspecified
@@ -488,7 +510,7 @@ nimi:
     cancel: Cancel preview
     recording: Character voice preview
   disconnect: 'Disconnect from Home'
-  signOut: 'Sign out'
+  signOut: 'Sign out of AIRI'
   scope: 'Chat, listen, and speak with your character.'
   connect: 'Connect to Home'
   task: 'Task'
