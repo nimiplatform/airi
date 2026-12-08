@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { env } from 'node:process'
 
@@ -17,6 +18,7 @@ import Layouts from 'vite-plugin-vue-layouts'
 import VueMacros from 'vue-macros/vite'
 import VueRouter from 'vue-router/vite'
 
+import { parseAppManifestV2, projectShellBootstrapFromManifest } from '@nimiplatform/app-tools/vite'
 import { paraformerBilingualZhEn, xAsrBilingualZhEnInt8, zipformerMultilingual } from '@proj-airi/provider-inference/sherpaw-transcription/models'
 import { createSettingsSearch } from '@proj-airi/stage-pages/vite/settings-search'
 import { sentrySourceMaps } from '@proj-airi/stage-shared/analytics/sentry-vite'
@@ -29,6 +31,10 @@ import { defineConfig } from 'electron-vite'
 
 const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'assets'))
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
+const airiShellBootstrap = projectShellBootstrapFromManifest(
+  parseAppManifestV2(readFileSync(resolve(join(import.meta.dirname, '..', '..', 'nimi.app.yaml')), 'utf8')),
+  { carrier: 'native' },
+)
 const settingsSearch = createSettingsSearch()
 const sherpawModels = [paraformerBilingualZhEn, zipformerMultilingual, xAsrBilingualZhEnInt8]
 /** Main downloads remote Sherpaw models. It must use the endpoint that the renderer plugin uses. */
@@ -170,7 +176,10 @@ export default defineConfig({
   },
 
   renderer: {
-    define: { __AIRI_NIMI_DESKTOP__: 'true' },
+    define: {
+      __AIRI_NIMI_DESKTOP__: 'true',
+      __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(airiShellBootstrap),
+    },
     // Thanks to [@Maqsyo](https://github.com/Maqsyo)
     // https://github.com/alex8088/electron-vite/issues/99#issuecomment-1862671727
     base: './',

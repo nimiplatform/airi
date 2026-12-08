@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { cwd } from 'node:process'
 
 import vue from '@vitejs/plugin-vue'
@@ -5,6 +7,7 @@ import UnoCss from 'unocss/vite'
 import Info from 'unplugin-info/vite'
 import VueRouter from 'vue-router/vite'
 
+import { parseAppManifestV2, projectShellBootstrapFromManifest } from '@nimiplatform/app-tools/vite'
 import { DownloadLive2DSDK } from '@proj-airi/unplugin-live2d-sdk'
 import { playwright } from '@vitest/browser-playwright'
 import { loadEnv, normalizePath } from 'vite'
@@ -12,8 +15,16 @@ import { defineConfig } from 'vitest/config'
 
 import unoConfig from './uno.config'
 
+const airiShellBootstrap = projectShellBootstrapFromManifest(
+  parseAppManifestV2(readFileSync(resolve(join(import.meta.dirname, '..', '..', 'nimi.app.yaml')), 'utf8')),
+  { carrier: 'native' },
+)
+
 export default defineConfig({
   root: import.meta.dirname,
+  define: {
+    __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(airiShellBootstrap),
+  },
   plugins: [
     Info(),
     vue(),
