@@ -7,19 +7,17 @@ import { prepareNimiChat } from './nimi-chat'
 
 const host = vi.hoisted(() => ({
   lifetime: new AbortController(),
-  record: { configRef: 'main', revision: '1' } as { configRef: string, revision: string } | undefined,
+  record: { slotId: 'main', revision: '1' } as { slotId: string, revision: string } | undefined,
+  getConfig: vi.fn(),
   stream: vi.fn<(input: NimiLocalAppTextTurnInput) => Promise<AsyncIterable<NimiLocalAppTextTurnEvent> & { cancel: () => Promise<void> }>>(),
 }))
 
 vi.mock('./nimi-session', () => ({
+  AIRI_AI_SLOTS: { chat: 'main', speech: 'speech', transcribe: 'transcribe' },
   requireNimiScope: () => ({
     signal: host.lifetime.signal,
     client: {
-      aiConfig: { get: async () => ({
-        revision: '1',
-        record: host.record,
-        effectiveSelections: [{ capabilityContract: 'text.generate', state: 'ready', resource: { oneofKind: 'local', local: { label: 'Selected model', loadoutRef: 'selected' } }, localLoadoutRevision: '1' }],
-      }) },
+      aiConfig: { get: host.getConfig },
       ai: { text: { streamTurn: host.stream } },
     },
   }),
@@ -42,7 +40,13 @@ function stream(events: NimiLocalAppTextTurnEvent[]) {
 describe('nimi character chat', () => {
   beforeEach(() => {
     host.lifetime = new AbortController()
-    host.record = { configRef: 'main', revision: '1' }
+    host.record = { slotId: 'main', revision: '1' }
+    host.getConfig.mockReset()
+    host.getConfig.mockImplementation(async () => ({
+      revision: '1',
+      record: host.record,
+      effectiveSelections: [{ capabilityContract: 'text.generate', state: 'ready', resource: { oneofKind: 'local', local: { label: 'Selected model', loadoutRef: 'selected' } }, localLoadoutRevision: '1' }],
+    }))
     host.stream.mockReset()
   })
 
@@ -64,9 +68,10 @@ describe('nimi character chat', () => {
           text.push(event.text)
       },
     })
+    expect(host.getConfig).toHaveBeenCalledWith({ slotId: 'main' })
     expect(text).toEqual(['你', '好！'])
     expect(host.stream.mock.calls[0][0]).toMatchObject({
-      configuration: { configRef: 'main', expectedRevision: '1', expectedLocalLoadoutRef: 'selected', expectedLocalLoadoutRevision: '1' },
+      selection: { slotId: 'main', expectedRevision: '1', expectedLocalLoadoutRef: 'selected', expectedLocalLoadoutRevision: '1' },
       messages: [{ role: 'system', text: 'Speak as the selected character.' }, { role: 'user', text: '你好' }],
     })
     expect(host.stream.mock.calls[0][0].tools).toBeUndefined()
@@ -77,7 +82,7 @@ describe('nimi character chat', () => {
     ])
   })
 
-  it('uses the ready default connection when Home supplies no named configuration record', async () => {
+  it('uses the ready default slot when Home supplies no named configuration record', async () => {
     host.record = undefined
     host.stream.mockResolvedValue(stream([
       { type: 'delta', traceId: 'trace', sequence: '1', itemIndex: 0, text: '好' },
@@ -86,7 +91,7 @@ describe('nimi character chat', () => {
     const adapter = await prepareNimiChat(new AbortController().signal)
     await adapter.streamConversation(input, {})
     expect(host.stream).toHaveBeenCalledOnce()
-    expect(host.stream.mock.calls[0][0].configuration).toBeUndefined()
+    expect(host.stream.mock.calls[0][0].selection).toEqual({ slotId: 'main' })
   })
 
   it('rejects an unsolicited tool call before storing a completed turn', async () => {

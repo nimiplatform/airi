@@ -1,5 +1,5 @@
 import type { createContext } from '@moeru/eventa'
-import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/kit/core/app-session'
+import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/app-shell'
 
 import type { CharacterChatDraft, ChatDraftHandover } from '../../shared/eventa'
 

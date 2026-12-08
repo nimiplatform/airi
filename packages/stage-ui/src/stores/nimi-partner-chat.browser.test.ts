@@ -1,4 +1,4 @@
-import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/kit/core/app-session'
+import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/app-shell'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
