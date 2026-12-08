@@ -311,6 +311,14 @@ export default defineConfig({
           vue: Vue({
             include: [/\.vue$/, /\.md$/],
             ...templateCompilerOptions,
+            template: {
+              ...templateCompilerOptions.template,
+              compilerOptions: {
+                ...templateCompilerOptions.template?.compilerOptions,
+                isCustomElement: (tag: string) =>
+                  tag.startsWith('nimi-') || Boolean(templateCompilerOptions.template?.compilerOptions?.isCustomElement?.(tag)),
+              },
+            },
           }),
           vueJsx: false,
         },
