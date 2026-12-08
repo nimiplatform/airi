@@ -99,6 +99,7 @@
     "@modelcontextprotocol/sdk": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
+    "@nimiplatform/app-shell": "^0.24.0-rc.32",
     "@pinia/colada": "catalog:",
     "@pnpm/find-workspace-dir": "catalog:",
     "@proj-airi/audio": "workspace:^",

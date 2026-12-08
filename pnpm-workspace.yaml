@@ -6,6 +6,7 @@ minimumReleaseAgeExclude:
   # Local rc.16 rehearsal: exact public package revisions only.
   - '@nimiplatform/app-tools@0.16.0-rc.37'
   - '@nimiplatform/sdk@0.24.0-rc.20'
+  - '@nimiplatform/app-shell@0.24.0-rc.32'
   - '@nimiplatform/kit@0.24.0-rc.32'
   - '@nimiplatform/kit-protected-local-darwin-arm64@0.24.0-rc.32'
   - '@nimiplatform/kit-protected-local-win32-x64@0.24.0-rc.32'
@@ -66,6 +67,11 @@ overrides:
   # @huggingface/transformers 3.8.1 pins an onnxruntime-web dev build. Use the catalog version, which @sherpaw needs.
   # Remove when @huggingface/transformers declares the catalog version.
   '@huggingface/transformers>onnxruntime-web': 'catalog:'
+  '@nimiplatform/app-shell': 'file:../../.local/nimi-packages/dev-v7-wave-r6/nimiplatform-app-shell-0.24.0-rc.32.tgz'
+  '@nimiplatform/app-tools': 'file:../../.local/nimi-packages/dev-v7-wave-r6/nimiplatform-app-tools-0.16.0-rc.37.tgz'
+  '@nimiplatform/kit': 'file:../../.local/nimi-packages/dev-v7-wave-r6/nimiplatform-kit-0.24.0-rc.32.tgz'
+  '@nimiplatform/kit-protected-local-win32-x64': 'file:../../.local/nimi-packages/dev-v7-wave-r6/nimiplatform-kit-protected-local-win32-x64-0.24.0-rc.32.tgz'
+  '@nimiplatform/sdk': 'file:../../.local/nimi-packages/dev-v7-wave-r6/nimiplatform-sdk-0.24.0-rc.20.tgz'
   array-flatten: npm:@nolyfill/array-flatten@^1.0.44
   axios: npm:feaxios@^0.0.23
   'eslint-plugin-sonarjs>typescript': 'catalog:'

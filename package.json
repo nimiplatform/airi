@@ -11,7 +11,6 @@
     "postinstall": "install-electron --no && pnpm exec simple-git-hooks && pnpm run build:packages",
     "dev": "nimi-app dev --shell electron",
     "dev:ui": "pnpm -rF @proj-airi/stage-ui run story:dev",
-    "dev:web": "nimi-app dev --platform web",
     "dev:web:https": "pnpm -rF @proj-airi/stage-web run dev:https",
     "dev:server-auth": "pnpm -rF @proj-airi/ui-server-auth run dev",
     "dev:backend": "docker compose -f server/docker-compose.yaml up --build",
@@ -44,8 +43,6 @@
     "nolyfill": "pnpm dlx nolyfill",
     "open:ios": "pnpm -rF @proj-airi/stage-pocket run open:ios",
     "knip": "knip",
-    "dev:web-renderer": "pnpm --filter @proj-airi/stage-web exec vite --config vite.web.config.ts",
-    "build:web:release": "pnpm --filter @proj-airi/stage-web exec vite build --config vite.web.config.ts --mode web-release",
     "build:electron": "node apps/stage-tamagotchi/scripts/build-nimi.mjs dev",
     "dev:renderer": "node apps/stage-tamagotchi/scripts/build-nimi.mjs serve",
     "build:electron:macos": "node apps/stage-tamagotchi/scripts/build-nimi.mjs macos-aarch64",
@@ -57,6 +54,7 @@
     "pack": "nimi-app pack"
   },
   "dependencies": {
+    "@nimiplatform/app-shell": "^0.24.0-rc.32",
     "@nimiplatform/kit": "^0.24.0-rc.32",
     "@nimiplatform/sdk": "^0.24.0-rc.20"
   },
