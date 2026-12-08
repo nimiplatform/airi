@@ -1,4 +1,4 @@
-import type { NimiAppScope } from '@nimiplatform/kit/core/app-session'
+import type { NimiAppScope } from '@nimiplatform/app-shell'
 import type { NimiMessage, NimiMessagePart, NimiTextOutputItem } from '@nimiplatform/sdk/contracts'
 import type { Conversation, NimiHistoryItem, StreamOptions } from '@proj-airi/core-agent'
 
@@ -7,7 +7,7 @@ import { createNimiLocalAppTextModel } from '@nimiplatform/sdk/ai'
 import { conversationToChatMessages } from '@proj-airi/core-agent'
 
 import { inlineConversationAssets } from './chat-assets'
-import { requireNimiScope } from './nimi-session'
+import { AIRI_AI_SLOTS, requireNimiScope } from './nimi-session'
 
 /** Restore only the selected route's native transcript. Other models see portable text history. */
 function restoreItem(item: NimiHistoryItem): NimiTextOutputItem {
@@ -85,20 +85,28 @@ async function projectMessages(conversation: Conversation, scope: NimiAppScope, 
 export async function prepareNimiChat(requestSignal: AbortSignal) {
   const scope = requireNimiScope()
   const signal = AbortSignal.any([scope.signal, requestSignal])
-  const config = await scope.client.aiConfig.get()
+  const config = await scope.client.aiConfig.get({ slotId: AIRI_AI_SLOTS.chat })
   signal.throwIfAborted()
   const selection = config.effectiveSelections.find(entry => entry.capabilityContract === 'text.generate')
   const route = selection?.resource
   if (selection?.state !== 'ready' || !route)
     throw new Error(selection?.reasons.join(', ') || 'Select a ready chat model in Nimi.')
 
-  const configuration = config.record && {
-    configRef: config.record.configRef,
-    expectedRevision: config.revision,
-    ...(route.oneofKind === 'local' && selection.localLoadoutRevision && { expectedLocalLoadoutRef: route.local.loadoutRef, expectedLocalLoadoutRevision: selection.localLoadoutRevision }),
-  }
-  const native = createNimiLocalAppTextModel(scope.client.ai, { configuration })
-  const routeKey = JSON.stringify([config.record?.configRef, config.revision, route, selection.localLoadoutRevision])
+  const slotId = config.record?.slotId ?? AIRI_AI_SLOTS.chat
+  const modelSelection = config.record
+    ? {
+        slotId,
+        expectedRevision: config.revision,
+        ...(route.oneofKind === 'local' && selection.localLoadoutRevision
+          ? { expectedLocalLoadoutRef: route.local.loadoutRef, expectedLocalLoadoutRevision: selection.localLoadoutRevision }
+          : {}),
+      }
+    : undefined
+  const native = createNimiLocalAppTextModel(scope.client.ai, {
+    slotId,
+    ...(modelSelection ? { selection: modelSelection } : {}),
+  })
+  const routeKey = JSON.stringify([slotId, config.revision, route, selection.localLoadoutRevision])
   const model = route.oneofKind === 'local'
     ? route.local.label
     : route.oneofKind === 'cloud' ? route.cloud.target.label : route.external.target.displayName
@@ -154,5 +162,5 @@ export async function prepareNimiChat(requestSignal: AbortSignal) {
     }
   }
 
-  return { model, signal, providerId: 'nimi', streamConversation, contextWindowTokens: selection.contextWindowTokens }
+  return { model, signal, providerId: 'nimi', streamConversation, contextWindowTokens: selection.capabilityProfile?.contextWindowTokens }
 }

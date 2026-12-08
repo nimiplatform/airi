@@ -1,11 +1,16 @@
+import type { NimiShellBootstrap } from '@nimiplatform/app-shell/runtime'
 import type { Plugin } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 
 import Tres from '@tresjs/core'
 
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
-import { createDesktopNimiAppSession } from '@nimiplatform/kit/auth/app/desktop'
-import { installNimiShellRuntimeBridge } from '@nimiplatform/kit/shell/renderer/bridge'
+import {
+  ensureNimiShellMounted,
+  getNimiShell,
+  hasElectronRuntime,
+
+} from '@nimiplatform/app-shell/runtime'
 import { PiniaColada } from '@pinia/colada'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
@@ -13,7 +18,7 @@ import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
-import { bindNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
+import { AIRI_AI_SLOTS, AIRI_APP_ID, bindNimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
@@ -53,14 +58,53 @@ import '@fontsource/m-plus-rounded-1c/index.css'
 import '@fontsource/maple-mono/index.css'
 import '@fontsource-variable/nunito/index.css'
 
-if (installNimiShellRuntimeBridge().installed) {
-  const session = createDesktopNimiAppSession()
-  const unbind = bindNimiSession(session)
-  void session.start()
-  window.addEventListener('pagehide', () => {
-    unbind()
-    session.dispose()
-  }, { once: true })
+const DESKTOP_SHELL_BOOTSTRAP: NimiShellBootstrap = {
+  appId: AIRI_APP_ID,
+  displayName: 'AIRI',
+  surfaceTone: 'auto',
+  accessMode: 'auth-required',
+  carrier: 'native',
+  aiSlots: [
+    {
+      slotId: AIRI_AI_SLOTS.chat,
+      capabilityContract: 'text.generate',
+      label: 'Chat Model',
+      description: 'Primary conversation model for AIRI character replies.',
+      required: true,
+    },
+    {
+      slotId: AIRI_AI_SLOTS.speech,
+      capabilityContract: 'audio.synthesize',
+      label: 'Voice Synthesis',
+      description: 'Speech model and voice used to speak AIRI character replies aloud.',
+      required: false,
+    },
+    {
+      slotId: AIRI_AI_SLOTS.transcribe,
+      capabilityContract: 'audio.transcribe',
+      label: 'Voice Transcription',
+      description: 'Speech recognition model used to transcribe microphone recordings.',
+      required: false,
+    },
+  ],
+}
+
+if (hasElectronRuntime() && typeof document !== 'undefined') {
+  if (!document.getElementById('nimi-shell-bootstrap')) {
+    const script = document.createElement('script')
+    script.id = 'nimi-shell-bootstrap'
+    script.type = 'application/json'
+    script.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP)
+    ;(document.head ?? document.documentElement).appendChild(script)
+  }
+  const shell = ensureNimiShellMounted(document)
+  if (shell) {
+    const unbind = bindNimiShell(shell)
+    window.addEventListener('pagehide', () => {
+      unbind()
+      getNimiShell()?.session?.dispose()
+    }, { once: true })
+  }
 }
 
 configureAnalyticsAdapter(async (options) => {
