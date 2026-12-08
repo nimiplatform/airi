@@ -4,8 +4,6 @@ import { Button, FieldInput } from '@proj-airi/ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import NimiVoicePicker from './nimi-voice-picker.vue'
-
 import { nimiSnapshot, requireNimiScope } from '../libs/nimi-session'
 import { speakWithNimi } from '../libs/nimi-voice'
 
@@ -54,7 +52,7 @@ onUnmounted(clearPreview)
 
 <template>
   <div class="flex flex-col gap-3">
-    <NimiVoicePicker />
+    <nimi-model-pill slot-id="speech" />
     <FieldInput v-model="text" :label="t('stage.nimi.voicePreview.text')" />
     <Button
       v-if="pending"
