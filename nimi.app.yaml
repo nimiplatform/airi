@@ -1,36 +1,63 @@
+schema_version: 2
 app_id: io.github.nimiplatform.airi
-public_slug: airi
-display_name: AIRI
-version: 0.15.6-nimi.1
 profile: standalone
 manifest_role: submitted-input
+carriers:
+  - native
+locales:
+  en:
+    display_name: AIRI
+    summary: Choose a character, type a message or record your voice. Watch your companion respond on stage and return to the conversation later.
+  zh:
+    display_name: AIRI
+    summary: 选择喜欢的角色，输入文字或录下语音，边看角色的动作边聊天。下次回来，还能接着上次的话题说下去。
+surface_tone: auto
+access_mode: auth-required
 app_access:
   - runtime.consume
   - agent.local
   - agent.configure
-capability_contract_refs:
-  - text.generate
-  - audio.synthesize
-  - audio.transcribe
-required_standardized_feature_refs: []
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Chat Model
+    description: Primary conversation model for AIRI character replies.
+    required: true
+  - slot_id: speech
+    capability_contract: audio.synthesize
+    label: Voice Synthesis
+    description: Speech model and voice used to speak AIRI character replies aloud.
+    required: false
+  - slot_id: transcribe
+    capability_contract: audio.transcribe
+    label: Voice Transcription
+    description: Speech recognition model used to transcribe microphone recordings.
+    required: false
 local_development:
   electron:
     renderer_origin: http://127.0.0.1:1488
     host_source_directory: apps/stage-tamagotchi/src
-  web:
-    command: pnpm run dev:web-renderer
-    origin: https://airi.localhost:4488
-    redirect_uri: https://airi.localhost:4488/
-    client_id: io.github.nimiplatform.airi.web.dev
 storage_policy:
   kind: app-owned-os-storage
   os_storage_disclosure:
-    - path_pattern: AIRI browser storage for the current Web origin or desktop profile
+    - path_pattern: AIRI browser storage for the current desktop profile
       purpose: Character settings, conversation history, recordings and imported character files
       expected_size_band: A few MiB of text to hundreds of MiB with media
     - path_pattern: User-selected export locations
       purpose: Character and conversation exports saved by the user
       expected_size_band: Varies with included models and audio
+build:
+  build_command: pnpm run build:electron
+  test_command: pnpm run test:app
+  targets:
+    macos-aarch64:
+      build_command: pnpm run build:electron:macos
+      payload_path: apps/stage-tamagotchi/dist/mac-arm64
+      runtime_entry: payload/airi.app/Contents/MacOS/airi
+    windows-x86_64:
+      build_command: pnpm run build:electron:windows
+      payload_path: apps/stage-tamagotchi/dist/win-unpacked
+      runtime_entry: payload/airi.exe
 safety_profile:
   intended_audience: teen
   content_descriptors: []
@@ -62,7 +89,6 @@ safety_profile:
   high_impact_decision_uses: []
 metadata:
   author: Moeru AI Project AIRI Team and contributors
-  summary: Talk with an animated character, hear its replies and keep your conversations.
   icon: apps/stage-tamagotchi/build/icon-512.png
   release_notes: RELEASE_NOTES.md
   homepage_url: https://github.com/nimiplatform/airi
@@ -78,9 +104,7 @@ metadata:
       surface_tone: light
     locales:
       en:
-        display_name: AIRI
         tagline: Talk with a character who shares your screen.
-        summary: Choose a character, type a message or record your voice. Watch your companion respond on stage and return to the conversation later.
         highlights:
           - id: character-stage
             title: Choose a face for your companion
@@ -91,9 +115,7 @@ metadata:
             description: See the character and your chat together, with earlier messages close at hand.
             showcase_id: desktop-chat
       zh:
-        display_name: AIRI
         tagline: 让屏幕上的角色陪你聊一会儿。
-        summary: 选择喜欢的角色，输入文字或录下语音，边看角色的动作边聊天。下次回来，还能接着上次的话题说下去。
         introduction_file: NIMI_APP.zh.md
         highlights:
           - id: character-stage
@@ -145,17 +167,3 @@ metadata:
           alt:
             en: Iru stands on the left. The desktop chat shows the connected Nimi status, a Chinese question, and Iru’s reply about learning by trying.
             zh: 左边是角色 Iru，右边的桌面聊天窗口显示 Nimi 已连接，并保留画画请求与中文鼓励回复。
-        - id: web-lantern-shop
-          kind: poster
-          target_carrier: hosted-web
-          is_fictional_sample: true
-          default: assets/storefront/web-lantern-shop.webp
-          title:
-            en: A welcome from Starlamp
-            zh: 来自星灯修理铺的问候
-          caption:
-            en: In the web chat, Iru writes a welcome for an imaginary lantern repair shop. Open the conversation again to read the sign.
-            zh: 在网页舞台上，Iru 为虚构的星灯修理铺写下欢迎词。下次打开这段对话，还能看到这块招牌。
-          alt:
-            en: Iru on the left of the web stage. The chat panel on the right shows the Starlamp Lantern Repair Shop sign and its line about each star shining a little brighter.
-            zh: 网页舞台左侧是角色 Iru，右侧的对话中显示星灯修理铺的英文招牌，写着每颗星星都会更明亮一些。
