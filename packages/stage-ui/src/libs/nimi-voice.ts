@@ -55,7 +55,7 @@ export async function transcribeWithNimi(file: Blob, signal: AbortSignal, scope 
   const bytes = new Uint8Array(await file.arrayBuffer())
   input.signal.throwIfAborted()
   const mimeType = normalizeTranscribeAudioMime(file.type)
-  const artifact = await scope.client.ai.artifacts.upload({ bytes, mimeType })
+  const artifact = await scope.client.ai.artifacts.uploadStream({ body: bytes, mimeType, signal: input.signal })
   input.signal.throwIfAborted()
   const result = await runRuntimeSpeechTranscribe({
     ...input,

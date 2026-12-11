@@ -15,7 +15,7 @@ vi.mock('./nimi-voice-preset', () => ({ selectedNimiVoice: model.selectedVoice }
 vi.mock('./nimi-session', () => ({
   AIRI_APP_ID: 'io.github.nimiplatform.airi',
   AIRI_AI_SLOTS: { chat: 'main', speech: 'speech', transcribe: 'transcribe' },
-  requireNimiScope: () => ({ signal: model.lifetime.signal, client: { ai: { artifacts: { read: model.read, upload: model.upload } } } }),
+  requireNimiScope: () => ({ signal: model.lifetime.signal, client: { ai: { artifacts: { read: model.read, uploadStream: model.upload } } } }),
 }))
 vi.mock('@nimiplatform/kit/features/generation/runtime', () => ({
   runRuntimeSpeechSynthesize: model.synthesize,
@@ -39,7 +39,7 @@ describe('nimi character voice', () => {
     model.transcribe.mockResolvedValueOnce({ ok: true, output: { text: '请坐。' } })
     const recording = new Blob([new Uint8Array([8, 6])], { type: 'audio/wav' })
     expect(await transcribeWithNimi(recording, new AbortController().signal)).toEqual({ mode: 'generate', text: '请坐。' })
-    expect(model.upload).toHaveBeenCalledWith({ bytes: new Uint8Array([8, 6]), mimeType: 'audio/wav' })
+    expect(model.upload).toHaveBeenCalledWith({ body: new Uint8Array([8, 6]), mimeType: 'audio/wav', signal: expect.any(AbortSignal) })
     expect(model.transcribe).toHaveBeenCalledWith(expect.objectContaining({
       mimeType: 'audio/wav',
       inputs: [{ role: 'source', ref: { artifactId: 'rec-1' }, mediaKind: 'audio' }],

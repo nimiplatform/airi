@@ -116,7 +116,6 @@ metadata:
             showcase_id: desktop-chat
       zh:
         tagline: 让屏幕上的角色陪你聊一会儿。
-        introduction_file: NIMI_APP.zh.md
         highlights:
           - id: character-stage
             title: 选择伙伴的模样

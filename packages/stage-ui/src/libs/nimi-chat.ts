@@ -61,7 +61,7 @@ async function projectMessages(conversation: Conversation, scope: NimiAppScope, 
           }
 
           signal.throwIfAborted()
-          const artifact = await scope.client.ai.artifacts.upload({ bytes, mimeType })
+          const artifact = await scope.client.ai.artifacts.uploadStream({ body: bytes, mimeType, signal })
           parts.push({ type: 'artifact-ref', artifactId: artifact.artifactId, mediaType: mimeType })
         }
       }
