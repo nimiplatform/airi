@@ -1,12 +1,9 @@
 <script setup lang="ts">
-import NimiConnection from '@proj-airi/stage-ui/components/nimi-connection.vue'
-
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { ToasterRoot } from '@proj-airi/stage-ui/components'
 import { updateModelAssetStatus } from '@proj-airi/stage-ui/composables'
 import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
-import { nimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
 import { isSherpawModelBundled, setSherpawModelAssetHost } from '@proj-airi/stage-ui/libs/providers/providers/sherpaw/model-assets'
@@ -267,39 +264,12 @@ onUnmounted(() => {
     <Toaster />
   </ToasterRoot>
   <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !isControlsMenuWindow && !mainWindowFullscreen" />
-  <NimiConnection v-if="nimiSession && windowContext.fullscreenHost" panel-only class="airi-stage-nimi" />
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>
 </template>
 
 <style>
-aside.airi-stage-nimi {
-  width: max-content;
-  inset: 50% auto auto 50%;
-  transform: translate(-50%, -50%);
-}
-aside.airi-chat-nimi {
-  position: relative;
-  inset: auto;
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  box-shadow: none;
-  white-space: nowrap;
-  -webkit-app-region: no-drag;
-}
-.airi-chat-nimi > div {
-  position: absolute;
-  top: calc(100% + .5rem);
-  right: 0;
-  width: min(18rem, calc(100vw - 2rem));
-  border-radius: .75rem;
-  background-color: var(--bg-color, Canvas);
-  box-shadow: 0 .25rem 1rem rgb(0 0 0 / 18%);
-  white-space: normal;
-}
-
 /* We need this to properly animate the CSS variable */
 @property --chromatic-hue {
   syntax: '<number>';

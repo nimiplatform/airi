@@ -7,7 +7,6 @@ import { useElectronEventaContext, useElectronEventaInvoke, useElectronMouseInEl
 import { IS_DEV, isElectronWindow } from '@proj-airi/stage-shared'
 import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
-import { nimiModelSettingsOpen, nimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
@@ -140,7 +139,6 @@ function setOverlay(key: string, active: boolean) {
 }
 
 watch(menuOpen, open => setOverlay('menu', open))
-watch(nimiModelSettingsOpen, open => setOverlay('nimi', open), { immediate: true })
 
 /** True while the microphone button waits for the permission prompt. The button is disabled, so a second press cannot start another request. */
 const microphonePending = ref(false)
@@ -340,9 +338,6 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
         </Transition>
       </DockButton>
 
-      <DockButton v-if="nimiSession" label="Nimi" :pressed="nimiModelSettingsOpen" @click="nimiModelSettingsOpen = !nimiModelSettingsOpen">
-        <span :class="['i-mingcute:link-line', iconClass]" />
-      </DockButton>
       <ControlsIslandChatButton :icon-class="iconClass" />
 
       <DockButton

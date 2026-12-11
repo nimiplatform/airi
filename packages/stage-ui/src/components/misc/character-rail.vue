@@ -296,9 +296,16 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
         </BasicButton>
       </Tooltip>
     </div>
-    <button v-if="partners.state?.status === 'failed'" type="button" :title="partners.state.error || t('stage.nimi.refreshPartners')" :aria-label="t('stage.nimi.refreshPartners')" class="size-8 shrink-0" @click="partners.refresh()">
+    <BasicButton
+      v-if="partners.state && ['select-reference', 'failed', 'stale'].includes(partners.state.status)"
+      size="unset"
+      :title="partners.state.error || t('stage.nimi.refreshPartners')"
+      :aria-label="t('stage.nimi.refreshPartners')"
+      :class="['size-8 shrink-0']"
+      @click="partners.refresh()"
+    >
       <span class="i-mingcute:refresh-2-line inline-block size-4" />
-    </button>
+    </BasicButton>
     <DropdownMenu
       v-if="props.editable"
       v-model:open="menuOpen"

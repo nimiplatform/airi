@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { errorMessageFrom } from '@moeru/std'
 import { BasicButton, BasicTextarea } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { nimiModelSettingsOpen } from '../libs/nimi-session'
+import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
 import { useNimiPartnerChatStore } from '../stores/nimi-partner-chat'
 import { useNimiPartnersStore } from '../stores/nimi-partners'
 
@@ -14,6 +15,21 @@ const partners = useNimiPartnersStore()
 const { scope, selected, state } = storeToRefs(partners)
 const chat = useNimiPartnerChatStore()
 const transcript = useTemplateRef<HTMLElement>('transcript')
+
+const reconnectError = ref('')
+watch(scope, () => {
+  reconnectError.value = ''
+})
+
+async function reconnect() {
+  reconnectError.value = ''
+  try {
+    await nimiSession.value?.connectRuntime()
+  }
+  catch (error) {
+    reconnectError.value = errorMessageFrom(error) || String(error)
+  }
+}
 
 const failure = computed(() => {
   const reason = state.value?.actionError || state.value?.error || state.value?.lastTurnFailure?.reasonCode
@@ -34,7 +50,7 @@ function enter(event: KeyboardEvent) {
 </script>
 
 <template>
-  <section data-takes-pointer data-testid="nimi-partner-chat" :aria-label="selected?.displayName || t('stage.nimi.partners')" class="h-full min-h-0 w-full flex flex-col gap-2 rounded-xl bg-neutral-50/95 p-3 text-neutral-900 dark:bg-neutral-900/95 dark:text-neutral-100">
+  <section data-takes-pointer data-testid="nimi-partner-chat" :aria-label="selected?.displayName || t('stage.nimi.partners')" :class="['h-full min-h-0 w-full flex flex-col gap-2 rounded-xl p-3', 'bg-neutral-50/95 text-neutral-900 dark:bg-neutral-900/95 dark:text-neutral-100']">
     <header v-if="!hideHeading" class="shrink-0 font-semibold">
       {{ selected?.displayName || t('stage.nimi.partners') }}
     </header>
@@ -46,9 +62,18 @@ function enter(event: KeyboardEvent) {
     <p v-if="failure" role="alert" class="text-sm">
       {{ failure }}
     </p>
-    <button v-if="!scope" type="button" class="text-start underline" @click="nimiModelSettingsOpen = true">
-      {{ t('stage.nimi.connect') }}
-    </button>
+    <div v-if="!scope" role="status" class="text-sm">
+      {{ t('stage.nimi.draftOffline') }}
+      <BasicButton
+        v-if="nimiSnapshot?.runtime.status === 'disconnected'"
+        size="unset" class="underline" @click="reconnect"
+      >
+        {{ t('stage.nimi.connect') }}
+      </BasicButton>
+      <p v-if="reconnectError" role="alert">
+        {{ reconnectError }}
+      </p>
+    </div>
     <BasicButton v-else-if="state?.status === 'failed' || state?.status === 'stale'" @click="partners.refresh()">
       {{ t('stage.startup.retry') }}
     </BasicButton>
@@ -57,7 +82,7 @@ function enter(event: KeyboardEvent) {
       <BasicButton v-if="state?.activeTurnId" type="button" :aria-label="t('stage.chat.actions.stop')" @click="chat.interrupt()">
         <span class="i-solar:stop-outline size-5" />
       </BasicButton>
-      <button v-else type="submit" :disabled="!chat.canSend" :aria-label="t('stage.chat.actions.send')" class="size-10 rounded-full bg-primary-500 text-white disabled:opacity-40">
+      <button v-else type="submit" :disabled="!chat.canSend" :aria-label="t('stage.chat.actions.send')" :class="['size-10 rounded-full', 'bg-primary-500 text-white disabled:opacity-40']">
         <span class="i-mingcute:arrow-up-line inline-block size-5" />
       </button>
     </form>

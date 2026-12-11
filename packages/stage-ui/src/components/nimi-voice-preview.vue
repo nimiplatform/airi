@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { errorMessageFrom } from '@moeru/std'
-import { Button, FieldInput } from '@proj-airi/ui'
+import { BasicButton, Button, FieldInput } from '@proj-airi/ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { nimiSnapshot, requireNimiScope } from '../libs/nimi-session'
+import { AIRI_AI_SLOTS, nimiSnapshot, nimiSpeechSlot, openNimiModelDrawer, requireNimiScope } from '../libs/nimi-session'
 import { speakWithNimi } from '../libs/nimi-voice'
 
 const props = defineProps<{ initialText?: string }>()
@@ -46,13 +46,25 @@ async function generatePreview() {
   }
 }
 
-watch(() => connected.value?.status === 'connected' ? connected.value.scope : undefined, clearPreview, { flush: 'sync' })
+watch([
+  () => connected.value?.status === 'connected' ? connected.value.scope : undefined,
+  () => nimiSpeechSlot.value?.modelName,
+  () => nimiSpeechSlot.value?.voiceId,
+], clearPreview, { flush: 'sync' })
 onUnmounted(clearPreview)
 </script>
 
 <template>
   <div class="flex flex-col gap-3">
-    <nimi-model-pill slot-id="speech" />
+    <span v-if="nimiSpeechSlot?.voiceName">{{ nimiSpeechSlot.voiceName }}</span>
+    <BasicButton
+      v-if="connected?.status === 'connected' && (error || !nimiSpeechSlot || nimiSpeechSlot.source === 'unset')"
+      size="unset"
+      :class="['text-start underline']"
+      @click="openNimiModelDrawer(AIRI_AI_SLOTS.speech)"
+    >
+      {{ t('stage.nimi.voicePreview.voice') }}
+    </BasicButton>
     <FieldInput v-model="text" :label="t('stage.nimi.voicePreview.text')" />
     <Button
       v-if="pending"

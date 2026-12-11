@@ -13,7 +13,6 @@ import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-char
 import { useNimiPartnerStage } from '@proj-airi/stage-ui/composables/use-nimi-partner-stage'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
-import { nimiModelSettingsOpen, nimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
@@ -111,11 +110,7 @@ const { activateCharacter } = useCharacterActivation()
     >
       <!-- header -->
       <div :class="['w-full gap-2 px-0 py-1 md:px-3 md:py-3']">
-        <Header :class="['hidden md:flex']">
-          <button v-if="nimiSession" type="button" aria-label="Nimi" :aria-expanded="nimiModelSettingsOpen" class="size-9 rounded-full" @click="nimiModelSettingsOpen = !nimiModelSettingsOpen">
-            <span class="i-mingcute:link-line inline-block size-5" />
-          </button>
-        </Header>
+        <Header :class="['hidden md:flex']" />
       </div>
       <!-- page -->
       <div :class="['relative flex flex-1 flex-row gap-x-2 gap-y-0 <md:flex-col']">

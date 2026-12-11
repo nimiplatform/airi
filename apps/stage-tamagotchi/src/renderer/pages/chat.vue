@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import NimiConnection from '@proj-airi/stage-ui/components/nimi-connection.vue'
 import NimiPartnerChat from '@proj-airi/stage-ui/components/nimi-partner-chat.vue'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
@@ -43,7 +42,6 @@ useChatDraftHandover(interactiveArea)
       icon="i-mingcute:chat-2-line"
     >
       <template #actions>
-        <NimiConnection compact class="airi-chat-nimi" />
         <ChatSpeechMuteButton v-if="!partners.partnerMode" />
         <ChatWindowStyleMenu />
       </template>

@@ -182,7 +182,8 @@ export function useChatFloatingClickThrough(options: {
     if (document.querySelector(openOverlaySelector))
       return true
 
-    if (target?.closest('[data-takes-pointer]'))
+    // A hit inside the shell's shadow tree is reported as a hit on its transparent host.
+    if (target?.closest('[data-takes-pointer], nimi-shell'))
       return true
 
     if (inPassiveArea) {

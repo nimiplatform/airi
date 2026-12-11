@@ -5,7 +5,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 
-import { nimiPartnerListRevision, nimiSession, nimiSnapshot } from '../libs/nimi-session'
+import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
 
 export const useNimiPartnersStore = defineStore('nimi-partners', () => {
   // Only the reference binding survives a restart. Handles belong to one Runtime session.
@@ -24,8 +24,6 @@ export const useNimiPartnersStore = defineStore('nimi-partners', () => {
     if (current === session.value && current.getState().status === 'select-reference' && !selected.value)
       binding.value = ''
   }
-
-  watch(nimiPartnerListRevision, refresh)
 
   watch(scope, (active, _, cleanup) => {
     if (!active || active.signal.aborted)

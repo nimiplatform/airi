@@ -5,8 +5,7 @@ import type { AiriSlotId } from './nimi-session'
 import { runRuntimeSpeechSynthesize, runRuntimeSpeechTranscribe } from '@nimiplatform/kit/features/generation/runtime'
 import { createNimiLocalAppRuntimeScenarioJobClient } from '@nimiplatform/sdk/app'
 
-import { AIRI_AI_SLOTS, AIRI_APP_ID, requireNimiScope } from './nimi-session'
-import { selectedNimiVoice } from './nimi-voice-preset'
+import { AIRI_AI_SLOTS, AIRI_APP_ID, nimiSpeechSlot, requireNimiScope } from './nimi-session'
 
 function speechJob(scope: NimiAppScope, slotId: AiriSlotId, requestSignal: AbortSignal) {
   const signal = AbortSignal.any([requestSignal, scope.signal])
@@ -23,7 +22,10 @@ function speechJob(scope: NimiAppScope, slotId: AiriSlotId, requestSignal: Abort
 
 export async function speakWithNimi(scope: NimiAppScope, text: string, signal: AbortSignal) {
   const input = speechJob(scope, AIRI_AI_SLOTS.speech, signal)
-  const voiceRef = await selectedNimiVoice(scope)
+  const slot = nimiSpeechSlot.value
+  const voiceRef = slot?.voiceId && (slot.source === 'local' || slot.source === 'cloud')
+    ? { kind: 'preset_voice_id' as const, presetVoiceId: slot.voiceId }
+    : undefined
   input.signal.throwIfAborted()
   const result = await runRuntimeSpeechSynthesize({ ...input, text, voiceRef })
   input.signal.throwIfAborted()

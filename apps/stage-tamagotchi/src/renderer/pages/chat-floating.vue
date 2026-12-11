@@ -5,7 +5,6 @@ import type { TooltipContentProps } from 'reka-ui'
 import type { ChatFloatingState, ChatWindowPreferences } from '../../shared/eventa'
 import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
 
-import NimiConnection from '@proj-airi/stage-ui/components/nimi-connection.vue'
 import NimiPartnerChat from '@proj-airi/stage-ui/components/nimi-partner-chat.vue'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
@@ -893,7 +892,6 @@ const gripListeners = {
               </div>
               <div :class="['pointer-events-auto shrink-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="chat-island" variant="blurry" size="md">
-                  <NimiConnection compact class="airi-chat-nimi" />
                   <ChatSpeechMuteButton v-if="!partners.partnerMode" variant="dock" />
                   <DockButton v-if="!partners.partnerMode" v-bind="danmakuControl" @click="toggleDanmaku" />
                   <ChatWindowStyleMenu variant="dock" />
@@ -941,7 +939,6 @@ const gripListeners = {
                   <ChatConversationButton v-else :layout="verticalDock ? 'avatar' : 'title'" :mirrored="dockMirrored" @click="listOpen = true" />
                   <DockSeparator />
                   <div :class="['flex shrink-0 items-center', verticalDock ? 'flex-col' : dockMirrored ? 'flex-row-reverse' : '']">
-                    <NimiConnection compact class="airi-chat-nimi" />
                     <ChatSpeechMuteButton v-if="!partners.partnerMode" variant="dock" />
                     <DockButton v-if="!partners.partnerMode" v-bind="danmakuControl" @click="toggleDanmaku" />
                     <DockButton v-bind="pinControl" @click="togglePinned">

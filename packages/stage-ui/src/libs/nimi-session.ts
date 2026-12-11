@@ -1,4 +1,4 @@
-import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot, NimiShellElement } from '@nimiplatform/app-shell'
+import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot, NimiShellElement, NimiShellSlotState } from '@nimiplatform/app-shell'
 
 import { getNimiShell } from '@nimiplatform/app-shell'
 import { shallowRef } from 'vue'
@@ -15,27 +15,16 @@ export type AiriSlotId = typeof AIRI_AI_SLOTS[keyof typeof AIRI_AI_SLOTS]
 
 export const nimiSession = shallowRef<NimiAppSession>()
 export const nimiSnapshot = shallowRef<NimiAppSessionSnapshot>()
-export const nimiModelSettingsOpen = shallowRef(false)
 export const nimiChatModelReady = shallowRef(false)
-export const nimiPartnerListRevision = shallowRef(0)
-export const nimiCapabilities = ['text.generate', 'audio.synthesize', 'audio.transcribe'] as const
-export type AiriCapability = typeof nimiCapabilities[number]
+export const nimiSpeechSlot = shallowRef<NimiShellSlotState | null>(null)
 
-/** Subscribe before AIRI mounts so a disconnected window keeps its active draft. */
-export function bindNimiSession(session: NimiAppSession) {
-  nimiSession.value = session
-  const refresh = () => {
-    nimiSnapshot.value = session.getSnapshot()
-  }
-  const unsubscribe = session.subscribe(refresh)
-  refresh()
-  return () => {
-    unsubscribe()
-    if (nimiSession.value === session) {
-      nimiSession.value = undefined
-      nimiSnapshot.value = undefined
-    }
-  }
+function canUseChatSlot(slot: NimiShellSlotState | null) {
+  if (!slot || slot.source === 'unset')
+    return false
+  // A resolved account default can supply a model without an app-specific intent.
+  if (slot.posture === 'not-configured')
+    return Boolean(slot.modelName)
+  return slot.posture === 'local-configured' || slot.posture === 'cloud-configured' || slot.posture === 'external-configured'
 }
 
 /** Bind AIRI reactive state to the mounted `<nimi-shell>` custom element. */
@@ -43,8 +32,9 @@ export function bindNimiShell(shell: NimiShellElement) {
   const sync = () => {
     nimiSession.value = shell.session ?? undefined
     nimiSnapshot.value = shell.snapshot
-    const chatSlot = shell.getSlotState(AIRI_AI_SLOTS.chat)
-    nimiChatModelReady.value = Boolean(chatSlot && chatSlot.source !== 'unset' && chatSlot.posture === 'ready')
+    const connected = shell.snapshot.runtime.status === 'connected'
+    nimiChatModelReady.value = connected && canUseChatSlot(shell.getSlotState(AIRI_AI_SLOTS.chat))
+    nimiSpeechSlot.value = connected ? shell.getSlotState(AIRI_AI_SLOTS.speech) : null
   }
   const events = ['nimi:ready', 'nimi:state-change', 'nimi:scope-change', 'nimi:slot-change'] as const
   for (const eventName of events)
@@ -57,6 +47,7 @@ export function bindNimiShell(shell: NimiShellElement) {
       nimiSession.value = undefined
       nimiSnapshot.value = undefined
       nimiChatModelReady.value = false
+      nimiSpeechSlot.value = null
     }
   }
 }
