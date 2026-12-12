@@ -1,9 +1,11 @@
+import type { NimiShellElement } from '@nimiplatform/app-shell'
 import type { Session, User } from 'better-auth'
 
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import { bindNimiShell } from '../../libs/nimi-session'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, pickOfficialSpeechVoice } from '../../libs/providers/providers/official'
 import { useAuthStore } from '../auth'
 import { useProviderConfigStore } from '../providers/config'
@@ -50,6 +52,46 @@ describe('speech store helpers', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('keeps text chat silent until the speech slot has a model', async ({ onTestFinished }) => {
+    const slot = { source: 'unset', posture: 'not-configured', modelName: '' }
+    const shell = Object.assign(new EventTarget() as NimiShellElement, {
+      session: {},
+      snapshot: { runtime: { status: 'connected', scope: { signal: new AbortController().signal } } },
+      getSlotState: (id: string) => id === 'speech' ? { ...slot } : null,
+    })
+    onTestFinished(bindNimiShell(shell))
+
+    const speech = useSpeechStore()
+    expect(speech.configured).toBe(false)
+    const output = speech.createOutput(
+      { sessionId: 'session', turnId: 'turn' },
+      { provider: 'speech-noop', model: '', voice_id: '' },
+      { playback: {} as never },
+      {} as AudioContext,
+    )
+    if (!('synthesize' in output))
+      throw new Error('Text chat must not open an audio stream.')
+
+    const result = await output.synthesize({
+      streamId: 'response',
+      intentId: 'intent',
+      segmentId: 'first',
+      text: 'Two lamps.',
+      sequence: 0,
+      priority: 1,
+      special: null,
+      reason: 'flush',
+      createdAt: 0,
+    }, new AbortController().signal)
+    expect(result).toBeNull()
+
+    Object.assign(slot, { source: 'cloud', posture: 'cloud-configured', modelName: 'Narrator' })
+    shell.dispatchEvent(new CustomEvent('nimi:slot-change', { detail: { slotId: 'speech' } }))
+    expect(speech.configured).toBe(true)
+    speech.enabled = false
+    expect(speech.configured).toBe(false)
   })
 
   it('formats positive percentages with a plus sign', () => {

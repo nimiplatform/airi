@@ -1499,7 +1499,7 @@ export const useChatStore = defineStore('chat', () => {
       if (payload.tools?.length || invoked.length)
         throw new Error('This Nimi conversation supports messages and attachments. Deselect tools and recipes before sending.')
 
-      const connection = await prepareNimiChat(signal)
+      const connection = await prepareNimiChat(signal, voice ? 'stream' : 'sync')
       return {
         ...connection,
         messageId: payload.messageId,

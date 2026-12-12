@@ -1,7 +1,7 @@
 import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot, NimiShellElement, NimiShellSlotState } from '@nimiplatform/app-shell'
 
 import { getNimiShell } from '@nimiplatform/app-shell'
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 
 declare const __AIRI_NIMI_DESKTOP__: boolean
 
@@ -17,8 +17,9 @@ export const nimiSession = shallowRef<NimiAppSession>()
 export const nimiSnapshot = shallowRef<NimiAppSessionSnapshot>()
 export const nimiChatModelReady = shallowRef(false)
 export const nimiSpeechSlot = shallowRef<NimiShellSlotState | null>(null)
+export const nimiSpeechModelReady = computed(() => canUseModelSlot(nimiSpeechSlot.value))
 
-function canUseChatSlot(slot: NimiShellSlotState | null) {
+function canUseModelSlot(slot: NimiShellSlotState | null) {
   if (!slot || slot.source === 'unset')
     return false
   // A resolved account default can supply a model without an app-specific intent.
@@ -33,7 +34,7 @@ export function bindNimiShell(shell: NimiShellElement) {
     nimiSession.value = shell.session ?? undefined
     nimiSnapshot.value = shell.snapshot
     const connected = shell.snapshot.runtime.status === 'connected'
-    nimiChatModelReady.value = connected && canUseChatSlot(shell.getSlotState(AIRI_AI_SLOTS.chat))
+    nimiChatModelReady.value = connected && canUseModelSlot(shell.getSlotState(AIRI_AI_SLOTS.chat))
     nimiSpeechSlot.value = connected ? shell.getSlotState(AIRI_AI_SLOTS.speech) : null
   }
   const events = ['nimi:ready', 'nimi:state-change', 'nimi:scope-change', 'nimi:slot-change'] as const

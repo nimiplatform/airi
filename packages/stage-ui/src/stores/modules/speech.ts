@@ -16,7 +16,7 @@ import { useI18n } from 'vue-i18n'
 import { toXml } from 'xast-util-to-xml'
 import { x } from 'xastscript'
 
-import { isNimiSession, nimiSnapshot, requireNimiScope } from '../../libs/nimi-session'
+import { isNimiSession, nimiSpeechModelReady, requireNimiScope } from '../../libs/nimi-session'
 import { speakWithNimi } from '../../libs/nimi-voice'
 import { injectKeyPiniaSynced } from '../../libs/pinia/synced-context'
 import { getDefinedProvider } from '../../libs/providers/providers'
@@ -690,10 +690,11 @@ export const useSpeechStore = defineStore('speech', () => {
 
   /** Captures one response's provider, voice, model, and settings before any asynchronous work. */
   function createOutput(turn: TurnRef, selection: AiriExtension['modules']['speech'], output: Pick<SpeechOutput, 'playback' | 'onPlaybackStart' | 'onPlaybackEnd' | 'onSpecial'>, audioContext: AudioContext): SpeechOutput {
-    if (!enabled.value)
+    const nimi = isNimiSession()
+    if (!enabled.value || (nimi && !nimiSpeechModelReady.value))
       return { ...output, synthesize: async () => null }
     const synthesisSignal = synthesis.signal
-    if (isNimiSession()) {
+    if (nimi) {
       const scope = requireNimiScope()
       return { ...output, synthesize: (request, signal) => speakWithNimi(scope, request.text, AbortSignal.any([signal, synthesisSignal])) }
     }
@@ -825,10 +826,10 @@ export const useSpeechStore = defineStore('speech', () => {
   }
 
   const configured = computed(() => {
-    if (isNimiSession())
-      return nimiSnapshot.value?.runtime.status === 'connected'
     if (!enabled.value)
       return false
+    if (isNimiSession())
+      return nimiSpeechModelReady.value
     if (activeSpeechProvider.value === 'speech-noop')
       return false
 

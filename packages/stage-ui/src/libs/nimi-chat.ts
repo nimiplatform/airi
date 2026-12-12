@@ -82,7 +82,7 @@ async function projectMessages(conversation: Conversation, scope: NimiAppScope, 
 }
 
 /** Capture model selection and connection lifetime before the turn enters AIRI's session queue. */
-export async function prepareNimiChat(requestSignal: AbortSignal) {
+export async function prepareNimiChat(requestSignal: AbortSignal, executionMode: 'sync' | 'stream') {
   const scope = requireNimiScope()
   const signal = AbortSignal.any([scope.signal, requestSignal])
   const config = await scope.client.aiConfig.get({ slotId: AIRI_AI_SLOTS.chat })
@@ -103,10 +103,11 @@ export async function prepareNimiChat(requestSignal: AbortSignal) {
       }
     : undefined
   const native = createNimiLocalAppTextModel(scope.client.ai, {
+    executionMode,
     slotId,
     ...(modelSelection ? { selection: modelSelection } : {}),
   })
-  const routeKey = JSON.stringify([slotId, config.revision, route, selection.localLoadoutRevision])
+  const routeKey = JSON.stringify([slotId, config.revision, route, selection.localLoadoutRevision, executionMode])
   const model = route.oneofKind === 'local'
     ? route.local.label
     : route.oneofKind === 'cloud' ? route.cloud.target.label : route.external.target.displayName

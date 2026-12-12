@@ -23,7 +23,7 @@ export function useVoiceTextModel() {
 
   async function select(signal: AbortSignal) {
     if (isNimiSession()) {
-      const chat = await prepareNimiChat(signal)
+      const chat = await prepareNimiChat(signal, 'sync')
       const generate: GenerateText = async (conversation, abortSignal, tools) => {
         if (tools?.length)
           throw new Error('Voice transcription tasks cannot run tools.')
