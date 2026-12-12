@@ -5,16 +5,28 @@ import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 
-import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
+import { nimiSession, nimiShell, nimiSnapshot } from '../libs/nimi-session'
 
 export const useNimiPartnersStore = defineStore('nimi-partners', () => {
   // Only the reference binding survives a restart. Handles belong to one Runtime session.
   const binding = useLocalStorage('airi/nimi/selected-partner', '', { writeDefaults: false, flush: 'sync' })
-  const scope = computed(() => nimiSnapshot.value?.runtime.status === 'connected' ? nimiSnapshot.value.runtime.scope : undefined)
+  const scope = computed(() => {
+    const runtime = nimiSnapshot.value?.runtime
+    return runtime?.status === 'connected' && runtime.scope.features.localAgents ? runtime.scope : undefined
+  })
   const session = shallowRef<ReturnType<typeof createAppConversationEntrySession>>()
   const state = shallowRef<AppConversationEntryState>()
   const selected = computed(() => state.value?.references.find(ref => ref.agentBinding === binding.value))
   const partnerMode = computed(() => Boolean(nimiSession.value && binding.value))
+
+  const canManage = computed(() => !!(scope.value?.features.agentManagement && selected.value
+    && state.value?.status !== 'stale' && state.value?.status !== 'loading-references'))
+
+  function manageSelected() {
+    const partner = selected.value
+    if (partner && canManage.value && !scope.value?.signal.aborted)
+      nimiShell.value?.openCenter({ section: 'agents', agentHandle: partner.agentHandle })
+  }
 
   async function refresh() {
     const current = session.value
@@ -46,5 +58,5 @@ export const useNimiPartnersStore = defineStore('nimi-partners', () => {
     void refresh()
   }, { immediate: true, flush: 'sync' })
 
-  return { binding, scope, session, state, selected, partnerMode, refresh }
+  return { binding, scope, session, state, selected, partnerMode, canManage, manageSelected, refresh }
 })

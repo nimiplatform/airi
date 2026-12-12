@@ -212,6 +212,8 @@ export default defineConfig({
 
     optimizeDeps: {
       exclude: [
+        // The shell resolves agent-center.js relative to its own module.
+        '@nimiplatform/app-shell',
         // Internal Packages
         '@proj-airi/stage-ui/*',
         '@proj-airi/drizzle-duckdb-wasm',

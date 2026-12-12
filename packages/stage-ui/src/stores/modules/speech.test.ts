@@ -58,7 +58,7 @@ describe('speech store helpers', () => {
     const slot = { source: 'unset', posture: 'not-configured', modelName: '' }
     const shell = Object.assign(new EventTarget() as NimiShellElement, {
       session: {},
-      snapshot: { runtime: { status: 'connected', scope: { signal: new AbortController().signal } } },
+      snapshot: { runtime: { status: 'connected', scope: { signal: new AbortController().signal, features: { modelSettings: true } } } },
       getSlotState: (id: string) => id === 'speech' ? { ...slot } : null,
     })
     onTestFinished(bindNimiShell(shell))

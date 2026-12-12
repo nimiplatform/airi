@@ -20,7 +20,7 @@ import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { useAnalytics } from '../../composables/use-analytics'
 import { createHearingTranscriber } from '../../libs/audio/hearing-transcriber'
-import { isNimiSession, nimiSnapshot, requireNimiScope } from '../../libs/nimi-session'
+import { isNimiSession, nimiTranscribeModelReady, requireNimiScope } from '../../libs/nimi-session'
 import { transcribeWithNimi } from '../../libs/nimi-voice'
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers'
 import { APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID, executeAppleSpeechStream } from '../../libs/providers/providers/apple-speech'
@@ -399,7 +399,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   const configured = computed(() => {
     if (isNimiSession())
-      return nimiSnapshot.value?.runtime.status === 'connected'
+      return enabled.value && nimiTranscribeModelReady.value
     if (!enabled.value || !activeTranscriptionProvider.value)
       return false
 

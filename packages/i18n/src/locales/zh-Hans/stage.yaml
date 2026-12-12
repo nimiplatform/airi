@@ -474,10 +474,14 @@ notifications:
       body-no-retry: 请更新付款方式以继续使用 {plan}。
 
 nimi:
+  noReply: 模型没有返回可显示的回复。请重试，或在 Nimi Center 更换聊天模型。
+  center: 打开 Nimi Center
+  centerNeedsChat: 打开 Nimi Center 选择聊天模型
   partners: Nimi 伙伴
   partnerLabel: '{name} · Nimi 伙伴'
   partnerMessage: 和这位伙伴聊点什么…
-  partnerNeedsModel: 请在 Nimi Home 的伙伴设置中选择文本模型。
+  partnerNeedsModel: 这位伙伴还没有可用的文本模型。
+  managePartner: 管理这位伙伴
   partnerMedia: 媒体消息
   appearanceLoading: 正在加载伙伴形象…
   appearanceFailed: 形象加载失败，仍可与伙伴聊天。
@@ -493,6 +497,6 @@ nimi:
     generate: 生成语音试听
     cancel: 取消试听
     recording: 角色语音试听
-  connect: '连接 Home'
+  connect: '查看账号与连接'
   status:
     disconnected: '已断开'

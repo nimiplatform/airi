@@ -126,7 +126,12 @@ export type ChatAttachment
 /** Options accepted by the chat orchestrator runtime for one user send. */
 export type ChatOrchestratorSendOptions = ChatSendSettings & (
   | { chatProvider: GenerationProvider, streamConversation?: never }
-  | { streamConversation: (conversation: Conversation, options: StreamOptions) => Promise<void>, chatProvider?: never }
+  | {
+    streamConversation: (conversation: Conversation, options: StreamOptions) => Promise<void>
+    chatProvider?: never
+    /** A host can require a visible reply for direct messages. Notices can stay silent. */
+    emptyReplyError?: string
+  }
 )
 
 interface ChatSendSettings {
@@ -1290,6 +1295,13 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         return
 
       generationCompleted = true
+      const hasVisibleReply = buildingMessage.slices.some(slice => slice.type === 'sticker'
+        || slice.type === 'card'
+        || slice.type === 'tool-call'
+        || (slice.type === 'text' && Boolean(slice.text.trim())))
+      if (!hasVisibleReply && !options.notice && options.streamConversation && options.emptyReplyError)
+        throw new Error(options.emptyReplyError)
+
       buildingMessage.generationTranscript = generatedTurn
       try {
         deps.onAssistantResponseRendered?.({
@@ -1302,11 +1314,6 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         console.error('Assistant response observer failed:', error)
       }
 
-      // A notice lets the conversation stay quiet. Only rendered text, stickers, cards, and tool calls count as a reply.
-      const hasVisibleReply = buildingMessage.slices.some(slice => slice.type === 'sticker'
-        || slice.type === 'card'
-        || slice.type === 'tool-call'
-        || (slice.type === 'text' && Boolean(slice.text.trim())))
       const silent = Boolean(options.notice) && !hasVisibleReply
       if (!silent && !shouldAbort() && (buildingMessage.slices.length > 0 || generatedTurn?.rounds.length)) {
         const finalAssistant = buildingMessage

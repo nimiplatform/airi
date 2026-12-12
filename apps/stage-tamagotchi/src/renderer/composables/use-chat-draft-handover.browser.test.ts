@@ -76,6 +76,7 @@ describe('useChatDraftHandover', () => {
   it('carries a partner draft only to a window with the same partner selected', async () => {
     const lifetime = new AbortController()
     const scope = {
+      features: { localAgents: true, agentManagement: false },
       signal: lifetime.signal,
       client: {
         agents: { listReferences: async () => [{ agentBinding: 'west', agentHandle: 'handle-west', displayName: 'West', avatarUrl: null }] },
@@ -109,6 +110,8 @@ describe('useChatDraftHandover', () => {
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(chat.draft).toBe('Meet at the west pier'))
     expect(restoreCharacter).not.toHaveBeenCalled()
+    lifetime.abort()
+    await expect(collect()).resolves.toEqual({ partnerBinding: 'west', text: 'Meet at the west pier' })
   })
 
   // A switch can move the chat to a window that is already open, such as the window of the saved mode while the

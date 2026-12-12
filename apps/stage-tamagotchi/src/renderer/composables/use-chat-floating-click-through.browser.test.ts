@@ -218,6 +218,21 @@ describe('useChatFloatingClickThrough', () => {
     await vi.waitFor(() => expect(mocks.setIgnoreMouseEvents).toHaveBeenLastCalledWith([false, { forward: true }]))
   })
 
+  it('lets clicks pass through the transparent area beside the shell control', async () => {
+    await renderPainted(() => h('nimi-shell', {
+      style: { ...box, pointerEvents: 'none' },
+      onVnodeMounted(vnode) {
+        const root = (vnode.el as HTMLElement).attachShadow({ mode: 'open' })
+        const button = document.createElement('button')
+        Object.assign(button.style, box, { pointerEvents: 'auto', width: '20px' })
+        root.appendChild(button)
+      },
+    }))
+    await vi.waitFor(() => expect(mocks.setIgnoreMouseEvents).toHaveBeenLastCalledWith([true, { forward: true }]))
+    mocks.cursor!.x.value = 10
+    await vi.waitFor(() => expect(mocks.setIgnoreMouseEvents).toHaveBeenLastCalledWith([false, { forward: true }]))
+  })
+
   it('keeps the window interactive on Wayland, where the cursor signal cannot drive click-through', async () => {
     // ROOT CAUSE:
     //

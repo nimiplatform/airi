@@ -32,10 +32,11 @@ afterEach(() => {
   localStorage.removeItem('airi/nimi/selected-partner')
 })
 
-function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeof vi.fn>) {
+function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeof vi.fn>, agentManagement = true) {
   const lifetime = new AbortController()
   const scope = {
     viewKey: 'test',
+    features: { agentManagement, localAgents: true },
     signal: lifetime.signal,
     client: { agents: { listReferences: async () => references }, agentConfigure: { presentation: { snapshot, readAsset } } },
   } as unknown as NimiAppScope
@@ -47,6 +48,18 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it('keeps chat available without loading restricted partner settings', async () => {
+    const snapshot = vi.fn()
+    connect(snapshot, vi.fn(), false)
+    const partners = useNimiPartnersStore()
+    const stage = effects.run(useNimiPartnerStage)!
+    await vi.waitFor(() => expect(partners.state?.references).toHaveLength(2))
+    partners.binding = 'binding-west'
+    expect(stage.value?.partner?.displayName).toBe('west')
+    expect(partners.canManage).toBe(false)
+    expect(snapshot).not.toHaveBeenCalled()
+  })
+
   it.each(['live2d', 'vrm'] as const)('loads the selected %s file and releases its URL on session invalidation', async (kind) => {
     const bytes = Uint8Array.of(3, 7, 11)
     const fileName = kind === 'live2d' ? 'model.zip' : 'model.vrm'

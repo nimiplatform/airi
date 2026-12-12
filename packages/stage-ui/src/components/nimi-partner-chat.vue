@@ -1,35 +1,19 @@
 <script setup lang="ts">
-import { errorMessageFrom } from '@moeru/std'
 import { BasicButton, BasicTextarea } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
+import { nimiShell } from '../libs/nimi-session'
 import { useNimiPartnerChatStore } from '../stores/nimi-partner-chat'
 import { useNimiPartnersStore } from '../stores/nimi-partners'
 
 defineProps<{ hideHeading?: boolean }>()
 const { t } = useI18n()
 const partners = useNimiPartnersStore()
-const { scope, selected, state } = storeToRefs(partners)
+const { selected, session, state } = storeToRefs(partners)
 const chat = useNimiPartnerChatStore()
 const transcript = useTemplateRef<HTMLElement>('transcript')
-
-const reconnectError = ref('')
-watch(scope, () => {
-  reconnectError.value = ''
-})
-
-async function reconnect() {
-  reconnectError.value = ''
-  try {
-    await nimiSession.value?.connectRuntime()
-  }
-  catch (error) {
-    reconnectError.value = errorMessageFrom(error) || String(error)
-  }
-}
 
 const failure = computed(() => {
   const reason = state.value?.actionError || state.value?.error || state.value?.lastTurnFailure?.reasonCode
@@ -62,17 +46,14 @@ function enter(event: KeyboardEvent) {
     <p v-if="failure" role="alert" class="text-sm">
       {{ failure }}
     </p>
-    <div v-if="!scope" role="status" class="text-sm">
+    <BasicButton v-if="partners.canManage" size="unset" :class="['self-start underline']" @click="partners.manageSelected">
+      {{ t('stage.nimi.managePartner') }}
+    </BasicButton>
+    <div v-if="!session" role="status" class="text-sm">
       {{ t('stage.nimi.draftOffline') }}
-      <BasicButton
-        v-if="nimiSnapshot?.runtime.status === 'disconnected'"
-        size="unset" class="underline" @click="reconnect"
-      >
+      <BasicButton size="unset" class="underline" @click="nimiShell?.openCenter({ section: 'account' })">
         {{ t('stage.nimi.connect') }}
       </BasicButton>
-      <p v-if="reconnectError" role="alert">
-        {{ reconnectError }}
-      </p>
     </div>
     <BasicButton v-else-if="state?.status === 'failed' || state?.status === 'stale'" @click="partners.refresh()">
       {{ t('stage.startup.retry') }}

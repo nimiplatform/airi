@@ -13,7 +13,7 @@ import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
-import { AIRI_AI_SLOTS, isNimiSession, nimiSnapshot, openNimiModelDrawer } from '@proj-airi/stage-ui/libs/nimi-session'
+import { AIRI_AI_SLOTS, isNimiSession, nimiCanChooseModel, nimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -519,10 +519,12 @@ onUnmounted(() => {
         <VoicePresence />
       </div>
       <div v-if="!chatReady && isNimiSession()" role="status" class="px-3 py-2 text-sm">
-        <BasicButton v-if="nimiSnapshot?.runtime.status === 'connected'" size="unset" class="underline" @click="openNimiModelDrawer(AIRI_AI_SLOTS.chat)">
+        <BasicButton v-if="nimiCanChooseModel" size="unset" class="underline" @click="nimiShell?.openCenter({ section: 'models', slotId: AIRI_AI_SLOTS.chat })">
           {{ t('stage.nimi.configureChat') }}
         </BasicButton>
-        <span v-else>{{ t('stage.nimi.draftOffline') }}</span>
+        <BasicButton v-else size="unset" class="underline" @click="nimiShell?.openCenter({ section: 'account' })">
+          {{ t('stage.nimi.connect') }}
+        </BasicButton>
       </div>
       <ChatProviderSetupCallout
         v-else-if="!chatReady"

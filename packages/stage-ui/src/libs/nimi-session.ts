@@ -1,6 +1,5 @@
 import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot, NimiShellElement, NimiShellSlotState } from '@nimiplatform/app-shell'
 
-import { getNimiShell } from '@nimiplatform/app-shell'
 import { computed, shallowRef } from 'vue'
 
 declare const __AIRI_NIMI_DESKTOP__: boolean
@@ -13,6 +12,9 @@ export const AIRI_AI_SLOTS = {
 } as const
 export type AiriSlotId = typeof AIRI_AI_SLOTS[keyof typeof AIRI_AI_SLOTS]
 
+export const nimiShell = shallowRef<NimiShellElement>()
+export const nimiCanChooseModel = shallowRef(false)
+export const nimiTranscribeModelReady = shallowRef(false)
 export const nimiSession = shallowRef<NimiAppSession>()
 export const nimiSnapshot = shallowRef<NimiAppSessionSnapshot>()
 export const nimiChatModelReady = shallowRef(false)
@@ -22,20 +24,35 @@ export const nimiSpeechModelReady = computed(() => canUseModelSlot(nimiSpeechSlo
 function canUseModelSlot(slot: NimiShellSlotState | null) {
   if (!slot || slot.source === 'unset')
     return false
-  // A resolved account default can supply a model without an app-specific intent.
-  if (slot.posture === 'not-configured')
-    return Boolean(slot.modelName)
   return slot.posture === 'local-configured' || slot.posture === 'cloud-configured' || slot.posture === 'external-configured'
 }
 
 /** Bind AIRI reactive state to the mounted `<nimi-shell>` custom element. */
 export function bindNimiShell(shell: NimiShellElement) {
+  nimiShell.value = shell
+  let lifetime: AbortSignal | undefined
+  function clearModels() {
+    nimiCanChooseModel.value = false
+    nimiChatModelReady.value = false
+    nimiSpeechSlot.value = null
+    nimiTranscribeModelReady.value = false
+  }
   const sync = () => {
     nimiSession.value = shell.session ?? undefined
     nimiSnapshot.value = shell.snapshot
-    const connected = shell.snapshot.runtime.status === 'connected'
-    nimiChatModelReady.value = connected && canUseModelSlot(shell.getSlotState(AIRI_AI_SLOTS.chat))
-    nimiSpeechSlot.value = connected ? shell.getSlotState(AIRI_AI_SLOTS.speech) : null
+    const { runtime } = shell.snapshot
+    const scope = runtime.status === 'connected' ? runtime.scope : undefined
+    if (lifetime !== scope?.signal) {
+      lifetime?.removeEventListener('abort', clearModels)
+      lifetime = scope?.signal
+      lifetime?.addEventListener('abort', clearModels, { once: true })
+    }
+    if (!scope?.features.modelSettings || scope.signal.aborted)
+      return clearModels()
+    nimiCanChooseModel.value = true
+    nimiChatModelReady.value = canUseModelSlot(shell.getSlotState(AIRI_AI_SLOTS.chat))
+    nimiSpeechSlot.value = shell.getSlotState(AIRI_AI_SLOTS.speech)
+    nimiTranscribeModelReady.value = canUseModelSlot(shell.getSlotState(AIRI_AI_SLOTS.transcribe))
   }
   const events = ['nimi:ready', 'nimi:state-change', 'nimi:scope-change', 'nimi:slot-change'] as const
   for (const eventName of events)
@@ -44,17 +61,14 @@ export function bindNimiShell(shell: NimiShellElement) {
   return () => {
     for (const eventName of events)
       shell.removeEventListener(eventName, sync)
-    if (nimiSession.value === shell.session) {
+    lifetime?.removeEventListener('abort', clearModels)
+    if (nimiShell.value === shell) {
+      nimiShell.value = undefined
       nimiSession.value = undefined
       nimiSnapshot.value = undefined
-      nimiChatModelReady.value = false
-      nimiSpeechSlot.value = null
+      clearModels()
     }
   }
-}
-
-export function openNimiModelDrawer(slotId?: AiriSlotId) {
-  getNimiShell()?.openModelDrawer(slotId)
 }
 
 export function isNimiSession() {

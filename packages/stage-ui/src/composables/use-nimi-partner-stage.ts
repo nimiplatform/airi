@@ -15,8 +15,8 @@ export function useNimiPartnerStage() {
   watch([scope, selected], async ([active, partner], _, cleanup) => {
     model.value = undefined
     error.value = ''
-    loading.value = Boolean(active && partner)
-    if (!active || !partner)
+    loading.value = Boolean(active?.features.agentManagement && partner)
+    if (!active?.features.agentManagement || !partner)
       return
     let current = true
     let url: string | undefined

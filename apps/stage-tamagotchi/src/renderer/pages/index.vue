@@ -178,9 +178,6 @@ const isTransparentForMouseEvents = computed(() => {
   if (!stageCanvas.value)
     return false
 
-  if (!isPointerOverStageCanvas.value)
-    return false
-
   if (stageModelRenderer.value === 'vrm')
     return shouldUseThreeTransparencyHitTest.value ? isTransparentByThreeExact.value : false
 
@@ -635,6 +632,7 @@ function handleFadeOnHoverInteractionChange() {
       // Removal: reliable Wayland cursor reporting or Linux `forward` support.
       clickThroughAvailable: !isWayland.value,
       enabled: fadeOnHoverEnabled.value,
+      pointerOverCanvas: isPointerOverStageCanvas.value,
       transparentForFade: isTransparent.value,
       transparentForPointer: isTransparentForMouseEvents.value,
     })
@@ -754,6 +752,7 @@ const cursorPosition = computed(() => ({
             <ControlsIsland
               ref="controlsIslandRef"
               :cursor-away="cursorAwayFromWindow"
+              :stage-covered="isLoading || fullscreenActive"
               :[stageOpaqueAttribute]="true"
               @interaction-change="controlsIslandInteractionActive = $event"
             />

@@ -1,5 +1,8 @@
+import type { NimiShellElement } from '@nimiplatform/app-shell'
+
 import en from '@proj-airi/i18n/locales/en'
 
+import { bindNimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -83,6 +86,41 @@ afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
   document.documentElement.style.lineHeight = ''
+})
+
+describe('controls Island Nimi Center', () => {
+  it('moves the shell action to the dock and restores it when the stage is covered', async ({ onTestFinished }) => {
+    const openCenter = vi.fn()
+    const scope = { signal: new AbortController().signal, features: { modelSettings: true, localAgents: false, agentManagement: false } }
+    const chat = { source: 'unset', posture: 'not-configured' }
+    const shell = document.createElement('nimi-shell') as NimiShellElement
+    Object.assign(shell, {
+      session: {},
+      snapshot: { identity: { status: 'signed-in' }, runtime: { status: 'connected', scope } },
+      getSlotState: (id: string) => id === 'main' ? { ...chat } : null,
+      openCenter,
+    })
+    onTestFinished(bindNimiShell(shell))
+    const { screen } = mountControlsIsland()
+    const button = screen.getByTestId('nimi-center-button')
+
+    await expect.element(button).toHaveAccessibleName('Open Nimi Center to choose a chat model')
+    expect(shell.hasAttribute('hide-handle')).toBe(true)
+    await button.click()
+    expect(openCenter).toHaveBeenCalledExactlyOnceWith()
+    Object.assign(chat, { source: 'cloud', posture: 'cloud-configured' })
+    shell.dispatchEvent(new CustomEvent('nimi:slot-change', { detail: { slotId: 'main' } }))
+    await expect.element(button).toHaveAccessibleName('Open Nimi Center')
+
+    await screen.rerender({ cursorAway: true })
+    expect(shell.hasAttribute('hide-handle')).toBe(true)
+    await screen.rerender({ stageCovered: true })
+    expect(shell.hasAttribute('hide-handle')).toBe(false)
+    await screen.rerender({ stageCovered: false, cursorAway: false })
+    expect(shell.hasAttribute('hide-handle')).toBe(true)
+    await screen.unmount()
+    expect(shell.hasAttribute('hide-handle')).toBe(false)
+  })
 })
 
 describe('controls Island microphone', () => {

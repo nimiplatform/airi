@@ -16,6 +16,7 @@ import { storeToRefs } from 'pinia'
 import { computed, inject, onScopeDispose, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import NimiCenterDockButton from '../../nimi-center-dock-button.vue'
 import StatusIsland from '../status-island/index.vue'
 import ControlsIslandChatButton from './controls-island-chat-button.vue'
 import IndicatorMicVolume from './indicator-mic-volume.vue'
@@ -42,8 +43,10 @@ const props = withDefaults(defineProps<{
    * page owns the cursor signals and decides this.
    */
   cursorAway?: boolean
+  stageCovered?: boolean
 }>(), {
   cursorAway: false,
+  stageCovered: false,
 })
 
 const emit = defineEmits<Emits>()
@@ -321,6 +324,7 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
         </div>
       </Tooltip>
 
+      <NimiCenterDockButton v-if="!stageCovered" :icon-class="iconClass" />
       <StatusIsland v-if="IS_DEV" :icon-class="iconClass" />
 
       <!-- While AIRI listens, only the icon takes the theme color, as every toggle of a dock. -->

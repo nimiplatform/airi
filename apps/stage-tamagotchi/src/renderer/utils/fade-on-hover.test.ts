@@ -3,12 +3,25 @@ import { describe, expect, it } from 'vitest'
 import { resolveFadeOnHoverInteraction } from './fade-on-hover'
 
 describe('fade on hover interaction', () => {
+  it.each([true, false])('keeps a dock or Nimi Center interactive over the character (transparent pixel %s)', (transparentForPointer) => {
+    expect(resolveFadeOnHoverInteraction({
+      alwaysOnTop: true,
+      cursorInsideWindow: true,
+      clickThroughAvailable: true,
+      enabled: true,
+      pointerOverCanvas: false,
+      transparentForFade: false,
+      transparentForPointer,
+    })).toEqual({ fadeStage: false, ignoreMouseEvents: false })
+  })
+
   it('lets pointer input reach the underlying app when a visible model fades', () => {
     const interaction = resolveFadeOnHoverInteraction({
       alwaysOnTop: true,
       cursorInsideWindow: true,
       clickThroughAvailable: true,
       enabled: true,
+      pointerOverCanvas: true,
       transparentForFade: false,
       transparentForPointer: false,
     })
@@ -23,6 +36,7 @@ describe('fade on hover interaction', () => {
       cursorInsideWindow: true,
       clickThroughAvailable: true,
       enabled: true,
+      pointerOverCanvas: true,
       transparentForFade: true,
       transparentForPointer: true,
     })
@@ -37,6 +51,7 @@ describe('fade on hover interaction', () => {
       cursorInsideWindow: true,
       clickThroughAvailable: true,
       enabled: false,
+      pointerOverCanvas: true,
       transparentForFade: true,
       transparentForPointer: true,
     })
@@ -51,6 +66,7 @@ describe('fade on hover interaction', () => {
       cursorInsideWindow: true,
       clickThroughAvailable: true,
       enabled: false,
+      pointerOverCanvas: true,
       transparentForFade: false,
       transparentForPointer: false,
     })
@@ -65,6 +81,7 @@ describe('fade on hover interaction', () => {
       cursorInsideWindow: true,
       clickThroughAvailable: true,
       enabled: false,
+      pointerOverCanvas: true,
       transparentForFade: true,
       transparentForPointer: true,
     })
@@ -78,6 +95,7 @@ describe('fade on hover interaction', () => {
       cursorInsideWindow: false,
       clickThroughAvailable: false,
       enabled: true,
+      pointerOverCanvas: true,
       transparentForFade: true,
       transparentForPointer: true,
     })

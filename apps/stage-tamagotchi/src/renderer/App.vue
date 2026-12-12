@@ -202,7 +202,10 @@ const chatWindowDisplayModels = chatStreamView ? useDisplayModelsStore() : null
 const { restore: restoreLocale } = useLanguage(language, getMainLocale, setLocale)
 
 const { updateThemeColor } = useThemeColor(themeColorFromValue({ light: 'rgb(255 255 255)', dark: 'rgb(18 18 18)' }))
-watch(dark, () => updateThemeColor(), { immediate: true })
+watch(dark, (isDark) => {
+  document.documentElement.dataset.nimiScheme = isDark ? 'dark' : 'light'
+  updateThemeColor()
+}, { immediate: true })
 watch(route, () => updateThemeColor(), { immediate: true })
 onMounted(() => updateThemeColor())
 

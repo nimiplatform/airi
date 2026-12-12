@@ -1,9 +1,9 @@
-import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimiplatform/app-shell'
+import type { NimiAppScope, NimiShellElement } from '@nimiplatform/app-shell'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
 
-import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
+import { bindNimiShell } from '../libs/nimi-session'
 import { useNimiPartnerChatStore } from './nimi-partner-chat'
 import { useNimiPartnersStore } from './nimi-partners'
 
@@ -16,6 +16,7 @@ it('keeps one draft and one pending send across chat views and releases the tran
   const scope = {
     signal: lifetime.signal,
     viewKey: 'test',
+    features: { localAgents: true, agentManagement: true, modelSettings: false },
     client: {
       agents: { listReferences: async () => [{ agentBinding: 'partner-west', agentHandle: 'current-west', displayName: 'West', avatarUrl: null }] },
       conversation: {
@@ -40,11 +41,15 @@ it('keeps one draft and one pending send across chat views and releases the tran
       },
     },
   } as unknown as NimiAppScope
-  nimiSession.value = {} as NimiAppSession
-  nimiSnapshot.value = {
-    identity: { status: 'signed-in', viewKey: 'test', user: null, signal: lifetime.signal },
-    runtime: { status: 'connected', scope },
-  } as NimiAppSessionSnapshot
+  const openCenter = vi.fn()
+  const unbind = bindNimiShell(Object.assign(new EventTarget() as NimiShellElement, {
+    session: {},
+    openCenter,
+    snapshot: {
+      identity: { status: 'signed-in', viewKey: 'test', user: null, signal: lifetime.signal },
+      runtime: { status: 'connected', scope },
+    },
+  }))
   try {
     const partners = useNimiPartnersStore(pinia)
     await vi.waitFor(() => expect(partners.state?.status).toBe('select-reference'))
@@ -52,6 +57,9 @@ it('keeps one draft and one pending send across chat views and releases the tran
     const chat = useNimiPartnerChatStore()
     await vi.waitFor(() => expect(partners.state?.messages[0]?.text).toBe('West pier at dusk'))
     chat.draft = 'Which pier?'
+    partners.manageSelected()
+    expect(openCenter).toHaveBeenCalledExactlyOnceWith({ section: 'agents', agentHandle: 'current-west' })
+    expect(chat.draft).toBe('Which pier?')
     const pending = chat.send()
     const remounted = useNimiPartnerChatStore()
     expect(remounted.draft).toBe('Which pier?')
@@ -65,6 +73,8 @@ it('keeps one draft and one pending send across chat views and releases the tran
     })
     lifetime.abort()
     expect(partners.state?.messages).toBeUndefined()
+    partners.manageSelected()
+    expect(openCenter).toHaveBeenCalledOnce()
     accepted.resolve({ turnId: 'next-turn' })
     await pending
     expect(chat.draft).toBe('Which pier?')
@@ -74,8 +84,7 @@ it('keeps one draft and one pending send across chat views and releases the tran
   finally {
     cancel.resolve()
     disposePinia(pinia)
-    nimiSession.value = undefined
-    nimiSnapshot.value = undefined
+    unbind()
     localStorage.removeItem('airi/nimi/selected-partner')
   }
 })

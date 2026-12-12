@@ -148,6 +148,42 @@ describe('chat orchestrator host options', () => {
     expect(harness.messages['session-1']?.map(message => message.role)).toEqual(['user'])
   })
 
+  it.each(['', '  ', '<think>Notes</think>'])('reports an empty direct reply once without committing a blank bubble (%j)', async (text) => {
+    const harness = createHarness()
+    const streamConversation = vi.fn(async (_conversation: Conversation, options: StreamOptions) => {
+      await options.onStreamEvent?.({ type: 'reasoning-delta', text: 'Notes' })
+      await options.onStreamEvent?.({ type: 'text-delta', text })
+      await options.onGeneratedTurn?.({
+        type: 'assistant',
+        id: 'answer',
+        status: 'completed',
+        rounds: [{ id: 'answer/0', content: [], projectionIssues: [], toolInvocations: [] }],
+      })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+    await expect(harness.runtime.ingest('Where?', {
+      streamConversation,
+      model: 'test',
+      emptyReplyError: 'No visible reply.',
+    })).rejects.toThrow('No visible reply.')
+    expect(streamConversation).toHaveBeenCalledOnce()
+    expect(harness.messages['session-1']?.map(message => message.role)).toEqual(['user'])
+  })
+
+  it('keeps a sticker without text when the host requires a visible reply', async () => {
+    const harness = createHarness()
+    await harness.runtime.ingest('Wave!', {
+      model: 'test',
+      stickers: [{ id: 'wave', description: 'Wave' }],
+      emptyReplyError: 'No visible reply.',
+      streamConversation: async (_conversation, options) => {
+        await options.onStreamEvent?.({ type: 'text-delta', text: '<|STICKER wave|>' })
+        await options.onStreamEvent?.({ type: 'finish' })
+      },
+    })
+    expect(harness.messages['session-1']?.[1]).toMatchObject({ slices: [{ type: 'sticker', stickerId: 'wave' }] })
+  })
+
   it('keeps a notice reply that only contains a valid sticker', async () => {
     const harness = createHarness()
     harness.stream.mockImplementationOnce(async (_model, _provider, _conversation, streamOptions) => {

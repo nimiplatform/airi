@@ -1502,6 +1502,7 @@ export const useChatStore = defineStore('chat', () => {
       const connection = await prepareNimiChat(signal, voice ? 'stream' : 'sync')
       return {
         ...connection,
+        emptyReplyError: t('stage.nimi.noReply'),
         messageId: payload.messageId,
         attachments: await storeChatAttachments(payload.attachments, payload.sessionId),
         replyToMessageId: payload.replyToMessageId,

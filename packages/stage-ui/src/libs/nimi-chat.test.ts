@@ -119,6 +119,15 @@ describe('nimi character chat', () => {
     expect(host.stream.mock.calls[0][0].selection).toEqual({ slotId: 'main' })
   })
 
+  it('rejects an unavailable account default before starting a turn', async () => {
+    host.getConfig.mockResolvedValueOnce({
+      record: undefined,
+      effectiveSelections: [{ capabilityContract: 'text.generate', state: 'blocked', reasons: ['No available route'] }],
+    })
+    await expect(prepareNimiChat(new AbortController().signal, 'stream')).rejects.toThrow('No available route')
+    expect(host.stream).not.toHaveBeenCalled()
+  })
+
   it('rejects an unsolicited tool call before storing a completed turn', async () => {
     host.stream.mockResolvedValue(stream([{ type: 'tool-call', traceId: 'trace', sequence: '1', itemIndex: 0, toolCall: { id: 'call', name: 'unexpected', arguments: {} } }]))
     const adapter = await prepareNimiChat(new AbortController().signal, 'stream')

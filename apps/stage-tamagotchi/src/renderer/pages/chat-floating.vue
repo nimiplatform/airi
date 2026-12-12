@@ -32,6 +32,7 @@ import ChatPinIcon from '../components/chat-window/chat-pin-icon.vue'
 import ChatSpeechMuteButton from '../components/chat-window/chat-speech-mute-button.vue'
 import ChatWindowStyleMenu from '../components/chat-window/chat-window-style-menu.vue'
 import InteractiveArea from '../components/InteractiveArea.vue'
+import NimiCenterDockButton from '../components/nimi-center-dock-button.vue'
 import WindowResizeBorder from '../components/window-resize-border.vue'
 
 import {
@@ -886,12 +887,13 @@ const gripListeners = {
             <div v-if="!danmaku" :class="['pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 p-2 pb-1']">
               <div :class="['pointer-events-auto mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="conversation-island" variant="blurry" size="md" :class="['min-w-0']">
-                  <span v-if="partners.partnerMode" class="px-2 py-1 font-semibold">{{ partners.selected?.displayName || t('stage.nimi.partners') }}</span>
+                  <span v-if="partners.partnerMode" :class="['min-w-0 truncate px-2 py-1 font-semibold']">{{ partners.selected?.displayName || t('stage.nimi.partners') }}</span>
                   <ChatConversationButton v-else layout="names" @click="listOpen = true" />
                 </Dock>
               </div>
               <div :class="['pointer-events-auto shrink-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="chat-island" variant="blurry" size="md">
+                  <NimiCenterDockButton v-if="!listOpen" icon-class="size-5" />
                   <ChatSpeechMuteButton v-if="!partners.partnerMode" variant="dock" />
                   <DockButton v-if="!partners.partnerMode" v-bind="danmakuControl" @click="toggleDanmaku" />
                   <ChatWindowStyleMenu variant="dock" />
@@ -935,10 +937,11 @@ const gripListeners = {
                     The conversation button opens the list of the conversations on the panel, with the window buttons and
                     the characters beside it. Its title is the only part of the dock that shrinks.
                   -->
-                  <span v-if="partners.partnerMode" class="px-2 font-semibold">{{ partners.selected?.displayName || t('stage.nimi.partners') }}</span>
+                  <span v-if="partners.partnerMode" :class="['min-w-0 truncate px-2 font-semibold']">{{ partners.selected?.displayName || t('stage.nimi.partners') }}</span>
                   <ChatConversationButton v-else :layout="verticalDock ? 'avatar' : 'title'" :mirrored="dockMirrored" @click="listOpen = true" />
                   <DockSeparator />
                   <div :class="['flex shrink-0 items-center', verticalDock ? 'flex-col' : dockMirrored ? 'flex-row-reverse' : '']">
+                    <NimiCenterDockButton v-if="!listOpen" icon-class="size-4" />
                     <ChatSpeechMuteButton v-if="!partners.partnerMode" variant="dock" />
                     <DockButton v-if="!partners.partnerMode" v-bind="danmakuControl" @click="toggleDanmaku" />
                     <DockButton v-bind="pinControl" @click="togglePinned">

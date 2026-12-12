@@ -54,6 +54,19 @@ describe('nimi character voice', () => {
     }))
   })
 
+  it('does not submit a transcription if the session ends during upload', async () => {
+    const lifetime = new AbortController()
+    const upload = Promise.withResolvers<{ artifactId: string }>()
+    model.upload.mockClear().mockReturnValueOnce(upload.promise)
+    model.transcribe.mockClear()
+    const recognition = transcribeWithNimi(new Blob(['audio']), new AbortController().signal, { ...requireNimiScope(), signal: lifetime.signal })
+    await vi.waitFor(() => expect(model.upload).toHaveBeenCalledOnce())
+    lifetime.abort()
+    upload.resolve({ artifactId: 'old-recording' })
+    await expect(recognition).rejects.toMatchObject({ name: 'AbortError' })
+    expect(model.transcribe).not.toHaveBeenCalled()
+  })
+
   it('drops a reply whose connection ended before the audio arrived', async () => {
     model.synthesize.mockResolvedValueOnce({ ok: true, output: { firstArtifact: { artifactId: 'old-audio' } } })
     const read = Promise.withResolvers<{ bytes: Uint8Array, mimeType: string }>()

@@ -479,10 +479,14 @@ notifications:
       body-no-retry: Update your payment method to keep {plan}.
 
 nimi:
+  noReply: The model returned no visible reply. Try again or choose another chat model in Nimi Center.
+  center: Open Nimi Center
+  centerNeedsChat: Open Nimi Center to choose a chat model
   partners: Nimi partners
   partnerLabel: '{name} · Nimi partner'
   partnerMessage: Message your partner
-  partnerNeedsModel: Choose a text model in the partner settings in Nimi Home.
+  partnerNeedsModel: This partner needs a text model.
+  managePartner: Manage this partner
   partnerMedia: Media message
   appearanceLoading: Loading appearance…
   appearanceFailed: The appearance could not be loaded. Chat is available.
@@ -498,6 +502,6 @@ nimi:
     generate: Generate voice preview
     cancel: Cancel preview
     recording: Character voice preview
-  connect: 'Connect to Home'
+  connect: 'Account and connection'
   status:
     disconnected: 'Disconnected'

@@ -4,7 +4,7 @@ import { BasicButton, Button, FieldInput } from '@proj-airi/ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { AIRI_AI_SLOTS, nimiSnapshot, nimiSpeechSlot, openNimiModelDrawer, requireNimiScope } from '../libs/nimi-session'
+import { AIRI_AI_SLOTS, nimiCanChooseModel, nimiShell, nimiSnapshot, nimiSpeechModelReady, nimiSpeechSlot, requireNimiScope } from '../libs/nimi-session'
 import { speakWithNimi } from '../libs/nimi-voice'
 
 const props = defineProps<{ initialText?: string }>()
@@ -48,6 +48,7 @@ async function generatePreview() {
 
 watch([
   () => connected.value?.status === 'connected' ? connected.value.scope : undefined,
+  nimiSpeechModelReady,
   () => nimiSpeechSlot.value?.modelName,
   () => nimiSpeechSlot.value?.voiceId,
 ], clearPreview, { flush: 'sync' })
@@ -58,10 +59,10 @@ onUnmounted(clearPreview)
   <div class="flex flex-col gap-3">
     <span v-if="nimiSpeechSlot?.voiceName">{{ nimiSpeechSlot.voiceName }}</span>
     <BasicButton
-      v-if="connected?.status === 'connected' && (error || !nimiSpeechSlot || nimiSpeechSlot.source === 'unset')"
+      v-if="nimiCanChooseModel"
       size="unset"
       :class="['text-start underline']"
-      @click="openNimiModelDrawer(AIRI_AI_SLOTS.speech)"
+      @click="nimiShell?.openCenter({ section: 'models', slotId: AIRI_AI_SLOTS.speech })"
     >
       {{ t('stage.nimi.voicePreview.voice') }}
     </BasicButton>
@@ -75,7 +76,7 @@ onUnmounted(clearPreview)
       v-else
       icon="i-lucide:audio-lines"
       :label="t('stage.nimi.voicePreview.generate')"
-      :disabled="connected?.status !== 'connected' || !text.trim()"
+      :disabled="!nimiSpeechModelReady || !text.trim()"
       @click="generatePreview"
     />
     <p v-if="error" role="alert">
