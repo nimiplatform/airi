@@ -1,3 +1,5 @@
+import { env } from 'node:process'
+
 import { mergeConfigs, presetWebFonts } from 'unocss'
 
 import { presetWebFontsFonts, sharedUnoConfig } from '../../uno.config'
@@ -7,9 +9,8 @@ export default mergeConfigs([
   {
     presets: [
       presetWebFonts({
-        fonts: {
-          ...presetWebFontsFonts('fontsource'),
-        },
+        // Keep test typography independent of network access and pending Fontsource timers.
+        fonts: presetWebFontsFonts(env.VITEST ? 'none' : 'fontsource'),
         timeouts: {
           warning: 5000,
           failure: 10000,

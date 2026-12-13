@@ -282,9 +282,9 @@ pnpm exec nimi-app check
 pnpm exec nimi-app dev --shell electron
 ```
 
-Sign in to Nimi Home and enable Developer Mode before starting the desktop app. Choose chat and speech models with the Nimi button at the window edge. The [AIRI guide](NIMI_APP.md) describes the character rail, voice preview and chat storage.
+Sign in to Nimi Home and enable Developer Mode before starting the desktop app. Use the Nimi button on the character’s toolbar to choose chat and speech models. The [AIRI guide](NIMI_APP.md) describes the character rail, voice preview and chat storage.
 
-Run `pnpm typecheck`, `pnpm i18n:check`, `pnpm lint` and `pnpm test:app` for the integration. The App tests include Chromium browser projects. Use `pnpm build:electron:windows` for a Windows build. The upstream Stage Web commands below develop a separate client. This fork declares a native Nimi carrier.
+Run `pnpm typecheck`, `pnpm i18n:check`, `pnpm lint` and `pnpm test:app` for the integration. Before the first test run, install the Chromium version that Playwright requires with `pnpm exec playwright install chromium --only-shell`. Run this command again after Playwright upgrades. The desktop development and test commands rebuild the translation catalog before use. Use `pnpm build:electron:windows` for a Windows build. The upstream Stage Web commands below develop a separate client. This fork declares a native Nimi carrier.
 
 ## Development
 
