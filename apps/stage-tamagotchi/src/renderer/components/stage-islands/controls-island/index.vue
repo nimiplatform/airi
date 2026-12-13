@@ -7,6 +7,7 @@ import { useElectronEventaContext, useElectronEventaInvoke, useElectronMouseInEl
 import { IS_DEV, isElectronWindow } from '@proj-airi/stage-shared'
 import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
+import { isNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
@@ -75,7 +76,7 @@ const registerTooltipSurface = inject(backdropSurfaceHostKey, undefined)?.regist
 const menuOpen = ref(false)
 const openMenuWindow = useElectronEventaInvoke(electronControlsMenuOpen)
 const centerMainWindow = useElectronEventaInvoke(electronCenterMainWindow)
-const { signingIn, signIn } = useControlsIslandSignIn()
+const accountSignIn = isNimiSession() ? undefined : useControlsIslandSignIn()
 
 // Unread Notifications are in the menu. The dot on the more button tells the user to open it.
 const inbox = useInboxStore()
@@ -95,7 +96,7 @@ async function openAppMenu() {
       anchor: { x, y, width, height },
       side: isLeft.value ? 'right' : 'left',
       align: isTop.value ? 'start' : 'end',
-      signingIn: signingIn.value,
+      signingIn: accountSignIn?.signingIn.value ?? false,
     })
   }
   catch (error) {
@@ -107,7 +108,7 @@ async function openAppMenu() {
 
   switch (action) {
     case 'sign-in':
-      signIn()
+      accountSignIn?.signIn()
       break
     case 'open-hearing':
       openHearing()

@@ -2,10 +2,11 @@ import type { Database } from '../../../libs/db'
 import type { PushedField } from './request'
 import type { FieldSyncHistoryOptions, FieldSyncStore } from './store'
 
-import { createBadRequestError } from '@proj-airi/http-shared'
+import { PGlite } from '@electric-sql/pglite'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 import { eq } from 'drizzle-orm'
 import { foreignKey, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { assert, beforeEach, describe, expect, it } from 'vitest'
 
 import { jsonValue } from '../../../libs/json-value'
 import { mockDB } from '../../../libs/mock-db'
@@ -68,6 +69,11 @@ describe('fieldSyncStore', () => {
           throw createBadRequestError('Forbidden key')
       },
     })
+
+    // Release each in-memory Postgres instance before the next test starts.
+    const client: unknown = db.$client
+    assert.instanceOf(client, PGlite)
+    return () => client.close()
   })
 
   it('stores a new document and lists it for its owner only', async () => {

@@ -10,10 +10,11 @@ import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
 import { isEnvTruthy } from '@proj-airi/stage-shared'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
-import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
+import { browserAuthorizationHandler, registerAuthorizationHandler, registerAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { nimiChatSpaceKey } from '@proj-airi/stage-ui/libs/nimi-chat-space'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
+import { IS_WEB_BFF_AUTH } from '@proj-airi/stage-ui/libs/server'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
 import { useMediaQuery } from '@vueuse/core'
@@ -26,6 +27,7 @@ import { routes } from 'vue-router/auto-routes'
 
 import App from './App.vue'
 
+import { createWebBffAuthBackend } from './libs/web-bff-auth-backend'
 import { createStageI18n } from './modules/i18n'
 
 import '@proj-airi/font-cjkfonts-allseto/index.css'
@@ -38,12 +40,23 @@ import 'uno.css'
 
 export function mountStageWeb(target: Element | string, chatSpace?: string) {
   const nimiHosted = Boolean(chatSpace)
+  const app = createApp(App, { nimiHosted })
   if (!nimiHosted) {
     configureAnalyticsAdapter(async (options) => {
       const { loadAnalyticsProviders } = await import('@proj-airi/stage-ui/libs/product-signals/providers')
       return loadAnalyticsProviders(options)
     })
-    registerAuthorizationHandler(browserAuthorizationHandler)
+    if (IS_WEB_BFF_AUTH && !isEnvTruthy(import.meta.env.VITE_APP_TARGET_HUGGINGFACE_SPACE)) {
+      const backend = createWebBffAuthBackend()
+      registerAuthSessionBackend(backend)
+      app.onUnmount(() => {
+        backend.dispose()
+        registerAuthSessionBackend(null)
+      })
+    }
+    else {
+      registerAuthorizationHandler(browserAuthorizationHandler)
+    }
   }
 
   const pinia = createPinia()
@@ -60,8 +73,6 @@ export function mountStageWeb(target: Element | string, chatSpace?: string) {
     router = createRouter({ routes: routeRecords, history: createWebHashHistory() })
   else
     router = createRouter({ routes: routeRecords, history: createWebHistory() })
-
-  const app = createApp(App, { nimiHosted })
 
   // The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
   for (const [name, source] of Object.entries({
