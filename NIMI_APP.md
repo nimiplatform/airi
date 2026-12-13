@@ -4,7 +4,7 @@ AIRI is an animated character companion from the Moeru AI Project AIRI Team. Cho
 
 ## Start a conversation
 
-Sign in with Nimi Home, then use the Nimi button at the edge of the window to choose a chat model. To hear replies or dictate a message, choose models for speech and transcription. You can pick a voice and try it in the character editor. Recording requires microphone permission.
+Sign in with Nimi Home. On the stage, choose the Nimi icon above the microphone in the pet’s toolbar to pick a chat model. You can also open Nimi from the floating chat toolbar. To hear replies or dictate a message, choose models for speech and transcription. You can pick a voice and try it in the character editor. Recording requires microphone permission.
 
 Open the character selector to change the character or import your own model. Use chat history to revisit a conversation. If the connection drops, you can keep writing. Reconnect before sending your draft. Role chat in this edition is limited to conversation and voice. The character cannot operate your terminal or browser.
 
