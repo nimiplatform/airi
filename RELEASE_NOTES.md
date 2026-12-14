@@ -1,6 +1,6 @@
 # AIRI for Nimi
 
-## 0.15.6
+## 0.15.7
 
 ### Chat and companion controls
 
@@ -12,6 +12,7 @@
 
 - Desktop builds read the model slots from the app manifest. Chat and voice attachments use the streaming upload API.
 - Browser tests use local fixtures for fonts and release data. The test command installs the matching Chromium headless shell.
+- The hosted desktop build lists changed source paths before the clean checkout check.
 
 ## 0.15.5
 

@@ -47,4 +47,6 @@ else {
     args.push('-c.mac.timestamp=none', '-c.mac.notarize=false', `-c.electronDist=${dist}`)
   }
   run('electron-builder', args)
+  if (process.env.GITHUB_ACTIONS === 'true')
+    execFileSync('git', ['status', '--porcelain'], { cwd: project, stdio: 'inherit' })
 }
