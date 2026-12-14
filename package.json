@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/root",
   "type": "module",
-  "version": "0.15.6-nimi.1",
+  "version": "0.15.6",
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "description": "LLM powered virtual character",
@@ -50,16 +50,16 @@
     "dev:renderer": "node apps/stage-tamagotchi/scripts/build-nimi.mjs serve",
     "build:electron:macos": "node apps/stage-tamagotchi/scripts/build-nimi.mjs macos-aarch64",
     "build:electron:windows": "node apps/stage-tamagotchi/scripts/build-nimi.mjs windows-x86_64",
-    "test:app": "pnpm --filter @proj-airi/i18n run build && pnpm --filter @proj-airi/stage-ui run test:run && pnpm --filter @proj-airi/stage-web run test:run && pnpm --filter @proj-airi/stage-tamagotchi run test:run",
+    "test:app": "pnpm exec playwright install --only-shell --no-remove chromium && pnpm --filter @proj-airi/i18n run build && pnpm --filter @proj-airi/stage-ui run test:run && pnpm --filter @proj-airi/stage-web run test:run && pnpm --filter @proj-airi/stage-tamagotchi run test:run",
     "dev:shell": "nimi-app dev",
     "dev:electron": "nimi-app dev --shell electron",
     "sync": "nimi-app sync",
     "pack": "nimi-app pack"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.25.0-rc.1",
-    "@nimiplatform/kit": "^0.25.0-rc.2",
-    "@nimiplatform/sdk": "^0.25.0-rc.1"
+    "@nimiplatform/app-shell": "^0.26.0",
+    "@nimiplatform/kit": "^0.26.0",
+    "@nimiplatform/sdk": "^0.26.0"
   },
   "devDependencies": {
     "@alint-js/cli": "catalog:",
@@ -69,7 +69,7 @@
     "@electron-toolkit/eslint-config-ts": "catalog:",
     "@iconify/utils": "catalog:",
     "@moeru/eslint-config": "catalog:",
-    "@nimiplatform/app-tools": "^0.16.0-rc.43",
+    "@nimiplatform/app-tools": "^0.17.0",
     "@nimiplatform/nimi-coding": "0.7.1",
     "@proj-airi/airi-icons": "workspace:*",
     "@proj-airi/unocss-preset-chromatic": "catalog:",

@@ -1,8 +1,17 @@
 # AIRI for Nimi
 
-## 0.15.6-nimi.1 (local rehearsal)
+## 0.15.6
 
-Select a Nimi partner in the character rail to open their Runtime conversation and stage appearance. The desktop stage toolbar contains the Nimi connection control.
+### Chat and companion controls
+
+- Open Nimi Center from the pet toolbar or the floating chat controls.
+- Choose chat and speech models and manage your partner settings.
+- Keep what you typed when opening Nimi Center. Chat works without a speech model and explains when a reply contains no visible text.
+
+### To contributors
+
+- Desktop builds read the model slots from the app manifest. Chat and voice attachments use the streaming upload API.
+- Browser tests use local fixtures for fonts and release data. The test command installs the matching Chromium headless shell.
 
 ## 0.15.5
 

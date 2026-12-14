@@ -1,19 +1,14 @@
 catalogMode: prefer
 minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
-  # The Nimi host and Kit require these versions during the 72-hour release window.
-  # Remove the following entries after 2026-12-13T11:33:00Z.
-  - electron@45.7.0
-  - '@tanstack/react-virtual@3.14.34'
-  - '@tanstack/virtual-core@3.20.0'
   # Use the package revisions from the Nimi App Tools release matrix.
   - '@nimiplatform/nimi-coding@0.7.1'
-  - '@nimiplatform/app-tools@0.16.0-rc.43'
-  - '@nimiplatform/sdk@0.25.0-rc.1'
-  - '@nimiplatform/app-shell@0.25.0-rc.1'
-  - '@nimiplatform/kit@0.25.0-rc.2'
-  - '@nimiplatform/kit-protected-local-darwin-arm64@0.25.0-rc.2'
-  - '@nimiplatform/kit-protected-local-win32-x64@0.25.0-rc.2'
+  - '@nimiplatform/app-tools@0.17.0'
+  - '@nimiplatform/sdk@0.26.0'
+  - '@nimiplatform/app-shell@0.26.0'
+  - '@nimiplatform/kit@0.26.0'
+  - '@nimiplatform/kit-protected-local-darwin-arm64@0.26.0'
+  - '@nimiplatform/kit-protected-local-win32-x64@0.26.0'
   # NOTICE:
   # Install the CVE-2026-111497 fix before the release-age delay ends.
   # Electron 43.8.4 includes the patched Node.js 24.22.1 runtime.
