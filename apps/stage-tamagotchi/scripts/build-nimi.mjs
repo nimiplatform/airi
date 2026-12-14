@@ -38,7 +38,12 @@ if (dev) {
 }
 else {
   const args = [windows ? '--win' : '--mac', windows ? '--x64' : '--arm64', '--dir', '--publish', 'never']
-  if (!windows && process.env.AIRI_LOCAL_MAC_SIGNING === '1') {
+  // The managed Nimi workflow has no Developer ID. Seal the final app
+  // with the same ad hoc identity as the App Tools Electron template.
+  if (!windows && process.env.GITHUB_ACTIONS === 'true' && process.env.NIMI_APP_PRODUCTION === 'true') {
+    args.push('-c.mac.identity=-', '-c.mac.timestamp=none', '-c.mac.notarize=false', '-c.mac.hardenedRuntime=false')
+  }
+  else if (!windows && process.env.AIRI_LOCAL_MAC_SIGNING === '1') {
     const electron = require.resolve('electron/package.json')
     const dist = resolve(dirname(electron), 'dist')
     const installedVersion = (await readFile(resolve(dist, 'version'), 'utf8')).trim().replace(/^v/, '')
