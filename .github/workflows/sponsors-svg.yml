@@ -2,8 +2,6 @@ name: Update Sponsors SVG
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 3 * * *'
 
 permissions:
   contents: write
@@ -73,7 +71,7 @@ jobs:
             gh pr edit "$PR_NUMBER" \
               --repo "$GITHUB_REPOSITORY" \
               --title "chore: update sponsors svg" \
-              --body "This PR updates generated SponsorKit assets from the scheduled sponsors workflow."
+              --body "This PR updates generated SponsorKit assets from the sponsors workflow."
             PR_TARGET="$PR_NUMBER"
           else
             PR_TARGET="$(gh pr create \
@@ -81,7 +79,7 @@ jobs:
               --base main \
               --head "$SPONSORS_BRANCH" \
               --title "chore: update sponsors svg" \
-              --body "This PR updates generated SponsorKit assets from the scheduled sponsors workflow.")"
+              --body "This PR updates generated SponsorKit assets from the sponsors workflow.")"
           fi
 
           gh pr merge "$PR_TARGET" \
