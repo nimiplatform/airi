@@ -402,7 +402,9 @@ function release() {
     return
   }
   velocity = performance.now() - lastMoveAt > 80 ? 0 : inputVelocity
-  open.value = reveal.value + velocity * 0.1 > settledWidth.value / 2
+  // A full-swipe reversal can end before the spring reaches the last input.
+  const distance = dragTarget.value ?? reveal.value
+  open.value = distance + velocity * 0.1 > settledWidth.value / 2
   settle()
 }
 

@@ -4,7 +4,7 @@ import { SwipeActionButton, SwipeActionsContent, SwipeActionsItem, SwipeActionsL
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { page, userEvent } from 'vitest/browser'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, nextTick, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import SessionsDialog from './sessions-dialog.vue'
@@ -605,13 +605,29 @@ describe('sessions dialog actions', () => {
     const screen = await render(createHarness(), { global: { plugins: [createTestI18n()] } })
     const row = screen.getByRole('button', { name: /^Second chat/ }).element().closest('[data-swipe-actions]')!
     const wheel = (deltaX: number) => row.dispatchEvent(new WheelEvent('wheel', { deltaX, bubbles: true, cancelable: true }))
-    wheel(260)
-    await expect.poll(() => row.getAttribute('data-armed')).toBe('true')
-    expect(screen.getByLabelText('deleted-session-id').element().textContent).toBe('none')
-    wheel(-160)
-    await expect.poll(() => row.getAttribute('data-armed')).toBe('false')
-    await expect.poll(() => row.getAttribute('data-state')).toBe('open')
-    expect(screen.getByLabelText('deleted-session-id').element().textContent).toBe('none')
+    // Release before the spring paints its first frame, as on a busy device.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      wheel(260)
+      await nextTick()
+      expect(row.getAttribute('data-armed')).toBe('true')
+      expect(screen.getByLabelText('deleted-session-id').element().textContent).toBe('none')
+      wheel(-160)
+      await nextTick()
+      expect(row.getAttribute('data-armed')).toBe('false')
+
+      vi.advanceTimersByTime(180)
+      await nextTick()
+      expect(row.getAttribute('data-state')).toBe('open')
+      expect(screen.getByLabelText('deleted-session-id').element().textContent).toBe('none')
+    }
+    finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+
+    const actions = row.querySelector('[data-swipe-actions-list]')!
+    await expect.poll(() => actions.getBoundingClientRect().width).toBeCloseTo(176, 0)
     wheel(220)
     await expect.poll(() => screen.getByLabelText('deleted-session-id').element().textContent).toBe('session-two')
     expect(screen.getByLabelText('selected-session-id').element().textContent).toBe('none')

@@ -1,12 +1,13 @@
 # AIRI for Nimi
 
-## 0.15.10
+## 0.15.11
 
 ### Chat and companion controls
 
 - Open Nimi Center from the pet toolbar or the floating chat controls.
 - Choose chat and speech models and manage your partner settings.
 - Keep what you typed when opening Nimi Center. Chat works without a speech model and explains when a reply contains no visible text.
+- Pulling back from a full swipe keeps the conversation actions open when you release past halfway, even if the animation is still catching up.
 
 The macOS package uses an ad hoc signature. It has no Apple Developer ID signature or notarization.
 
