@@ -1187,21 +1187,38 @@ describe('chat history', () => {
     })
     observer.observe(swipeSurface, { attributeFilter: ['style'], attributes: true })
 
-    dispatchHorizontalPan(swipeRoot, 80)
-    await new Promise(resolve => requestAnimationFrame(resolve))
-    const heldOffset = getExpectedLeftSwipeOffset(swipeRoot, 80)
-    expect(getTranslateX(swipeSurface)).toBeCloseTo(heldOffset, 3)
+    try {
+      // Only drive the gesture deadline. Chromium still renders the movement
+      // and return animation on real frames, even on a busy runner.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        dispatchHorizontalPan(swipeRoot, 80)
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        const heldOffset = getExpectedLeftSwipeOffset(swipeRoot, 80)
+        expect(getTranslateX(swipeSurface)).toBeCloseTo(heldOffset, 3)
 
-    await new Promise(resolve => setTimeout(resolve, 80))
-    await nextTick()
-    expect(getTranslateX(swipeSurface)).toBeCloseTo(heldOffset, 3)
-    expect(screen.emitted('replyMessage')).toBeUndefined()
+        vi.advanceTimersByTime(99)
+        await nextTick()
+        expect(getTranslateX(swipeSurface)).toBeCloseTo(heldOffset, 3)
+        expect(screen.emitted('replyMessage')).toBeUndefined()
 
-    await new Promise(resolve => setTimeout(resolve, 60))
-    expect(getTranslateX(swipeSurface)).not.toBeCloseTo(heldOffset, 3)
+        vi.advanceTimersByTime(1)
+        await nextTick()
+        expect(swipeSurface.dataset.swipeActive).toBe('false')
+        expect(screen.emitted('replyMessage')).toHaveLength(1)
+      }
+      finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+      }
 
-    await new Promise(resolve => setTimeout(resolve, 240))
-    observer.disconnect()
+      await vi.waitFor(() => {
+        expect(getTranslateX(swipeSurface)).toBe(0)
+      })
+    }
+    finally {
+      observer.disconnect()
+    }
 
     expect(screen.emitted('replyMessage')).toEqual([[
       {

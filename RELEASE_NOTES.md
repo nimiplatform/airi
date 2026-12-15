@@ -1,6 +1,6 @@
 # AIRI for Nimi
 
-## 0.15.9
+## 0.15.10
 
 ### Chat and companion controls
 
@@ -15,6 +15,7 @@ The macOS package uses an ad hoc signature. It has no Apple Developer ID signatu
 - Desktop builds read the model slots from the app manifest. Chat and voice attachments use the streaming upload API.
 - Browser tests use local fixtures for fonts and release data. The test command installs the matching Chromium headless shell.
 - Installing the workspace generates VS Code metadata in memory and leaves the extension manifest unchanged.
+- The chat gesture test now checks the reply deadline independently of browser frame speed.
 
 ## 0.15.5
 
