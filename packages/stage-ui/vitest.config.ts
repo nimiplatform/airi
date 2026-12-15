@@ -76,6 +76,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'browser',
+          // Keep media and animation tests on separate browser turns.
+          fileParallelism: false,
           sequence: { groupOrder: 1 },
           include: ['src/**/*.browser.test.ts'],
           exclude: ['**/node_modules/**'],

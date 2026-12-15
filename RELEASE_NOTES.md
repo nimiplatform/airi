@@ -1,6 +1,6 @@
 # AIRI for Nimi
 
-## 0.15.11
+## 0.15.12
 
 ### Chat and companion controls
 
@@ -17,6 +17,7 @@ The macOS package uses an ad hoc signature. It has no Apple Developer ID signatu
 - Browser tests use local fixtures for fonts and release data. The test command installs the matching Chromium headless shell.
 - Installing the workspace generates VS Code metadata in memory and leaves the extension manifest unchanged.
 - The chat gesture test now checks the reply deadline independently of browser frame speed.
+- Browser tests run one file at a time. The microphone test waits for the browser to open the stream or report an error.
 
 ## 0.15.5
 

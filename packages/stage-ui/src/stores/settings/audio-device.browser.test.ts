@@ -1,3 +1,4 @@
+import { until } from '@vueuse/core'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h } from 'vue'
@@ -123,7 +124,10 @@ describe('microphone settings through the browser adapter', () => {
     expect(devices.stream).toBeUndefined()
 
     hearing.inputMode = 'always-on'
-    await expect.poll(() => devices.stream?.getAudioTracks()[0].readyState).toBe('live')
+    expect(devices.heldOpen).toBe(true)
+    await until(() => devices.stream ?? devices.error).toBeTruthy()
+    expect(devices.error).toBeUndefined()
+    expect(devices.stream?.getAudioTracks()[0].readyState).toBe('live')
     const track = devices.stream!.getAudioTracks()[0]
 
     hearing.inputMode = 'push-to-talk'
