@@ -3,7 +3,7 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import en from '@proj-airi/i18n/locales/en'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -63,6 +63,16 @@ function createWheelEvent(init: WheelEventInit) {
   wheelEventTimeStamp += 16
   Object.defineProperty(event, 'timeStamp', { value: wheelEventTimeStamp })
   return event
+}
+
+// Advancing the gesture clock independently keeps a slow paint from ending
+// a synthetic pan. The browser still handles every animation frame.
+function controlPanTimer() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  })
 }
 
 function dispatchHorizontalPan(element: HTMLElement, deltaX: number) {
@@ -921,14 +931,16 @@ describe('chat history', () => {
     if (!swipeRoot)
       throw new Error('Expected a desktop message swipe root.')
 
+    controlPanTimer()
     dispatchHorizontalPan(swipeRoot, 60)
-    await new Promise(resolve => setTimeout(resolve, 80))
+    vi.advanceTimersByTime(80)
     expect(screen.emitted('replyMessage')).toBeUndefined()
 
     dispatchHorizontalPan(swipeRoot, 3)
-    await new Promise(resolve => setTimeout(resolve, 80))
+    vi.advanceTimersByTime(80)
     expect(screen.emitted('replyMessage')).toBeUndefined()
 
+    vi.advanceTimersByTime(20)
     await vi.waitFor(() => {
       expect(screen.emitted('replyMessage')).toEqual([[
         {
@@ -971,6 +983,7 @@ describe('chat history', () => {
     if (!swipeRoot || !swipeSurface)
       throw new Error('Expected a desktop message swipe surface.')
 
+    controlPanTimer()
     const deceleratingDeltas = [10, 10, 8, 8, 6.4, 6.4, 5.12, 5.12, 4.096, 4.096, 3.2768, 3.2768, 2.62144]
     for (const deltaX of deceleratingDeltas) {
       swipeRoot.dispatchEvent(createWheelEvent({
@@ -1111,6 +1124,7 @@ describe('chat history', () => {
     if (!swipeRoot || !swipeSurface)
       throw new Error('Expected a desktop message swipe surface.')
 
+    controlPanTimer()
     for (const deltaX of [10, 10, 10]) {
       swipeRoot.dispatchEvent(createWheelEvent({
         bubbles: true,
@@ -1131,7 +1145,7 @@ describe('chat history', () => {
         deltaY: 1,
       }))
       if (index < decayingDeltas.length - 1)
-        await new Promise(resolve => setTimeout(resolve, 20))
+        vi.advanceTimersByTime(20)
     }
     await new Promise(resolve => requestAnimationFrame(resolve))
 
@@ -1139,11 +1153,13 @@ describe('chat history', () => {
     expect(getTranslateX(swipeSurface)).toBeCloseTo(heldOffset, 3)
     expect(screen.emitted('replyMessage')).toBeUndefined()
 
-    await new Promise(resolve => setTimeout(resolve, 80))
+    vi.advanceTimersByTime(80)
     expect(getTranslateX(swipeSurface)).toBeCloseTo(heldOffset, 3)
 
-    await new Promise(resolve => setTimeout(resolve, 260))
-    expect(swipeSurface.style.transform).toBe('translate3d(0px, 0px, 0px)')
+    vi.advanceTimersByTime(20)
+    await vi.waitFor(() => {
+      expect(swipeSurface.style.transform).toBe('translate3d(0px, 0px, 0px)')
+    })
     expect(screen.emitted('replyMessage')).toBeUndefined()
   })
 
@@ -1267,17 +1283,17 @@ describe('chat history', () => {
     if (!swipeRoot)
       throw new Error('Expected a desktop message swipe root.')
 
+    controlPanTimer()
     dispatchHorizontalPan(swipeRoot, 50)
-    await new Promise(resolve => setTimeout(resolve, 20))
-    dispatchHorizontalPan(swipeRoot, 3)
-    await new Promise(resolve => setTimeout(resolve, 20))
-    dispatchHorizontalPan(swipeRoot, 3)
-    await new Promise(resolve => setTimeout(resolve, 20))
-    dispatchHorizontalPan(swipeRoot, 3)
-    await new Promise(resolve => setTimeout(resolve, 80))
+    for (let index = 0; index < 3; index++) {
+      vi.advanceTimersByTime(20)
+      dispatchHorizontalPan(swipeRoot, 3)
+    }
+    vi.advanceTimersByTime(80)
 
     expect(screen.emitted('replyMessage')).toBeUndefined()
 
+    vi.advanceTimersByTime(20)
     await vi.waitFor(() => {
       expect(screen.emitted('replyMessage')).toEqual([[
         {
@@ -1320,6 +1336,7 @@ describe('chat history', () => {
     if (!swipeRoot || !swipeSurface)
       throw new Error('Expected a desktop message swipe surface.')
 
+    controlPanTimer()
     dispatchHorizontalPan(swipeRoot, 50)
     dispatchHorizontalPan(swipeRoot, 20)
     await new Promise(resolve => requestAnimationFrame(resolve))
@@ -1362,6 +1379,7 @@ describe('chat history', () => {
     const rowWidth = swipeRoot.clientWidth
     expect(rowWidth).toBeGreaterThan(0)
 
+    controlPanTimer()
     const initialDistance = rowWidth * 0.1
     dispatchHorizontalPan(swipeRoot, initialDistance)
     await new Promise(resolve => requestAnimationFrame(resolve))
@@ -1419,6 +1437,7 @@ describe('chat history', () => {
     if (!swipeRoot || !swipeSurface)
       throw new Error('Expected a desktop message swipe surface.')
 
+    controlPanTimer()
     const styleMutations: MutationRecord[] = []
     const observer = new MutationObserver(records => styleMutations.push(...records))
     observer.observe(swipeSurface, { attributeFilter: ['style'], attributes: true })
