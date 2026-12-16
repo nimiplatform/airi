@@ -8,6 +8,7 @@ import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-sur
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useFluxStatus } from '@proj-airi/stage-ui/composables/use-flux-status'
 import { AIRI_FLUX_URL } from '@proj-airi/stage-ui/constants/public-links'
+import { isNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
@@ -248,7 +249,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     >
       {{ t('settings.pages.flux.title') }}
     </MenuItem>
-    <MenuItem v-else data-testid="controls-island-sign-in" :disabled="props.signingIn" @select="emit('action', 'sign-in')">
+    <MenuItem v-else-if="!isNimiSession()" data-testid="controls-island-sign-in" :disabled="props.signingIn" @select="emit('action', 'sign-in')">
       <span v-if="props.signingIn" aria-hidden="true" :class="['i-svg-spinners:ring-resize size-4 shrink-0 text-primary-500']" />
       {{ props.signingIn ? t('tamagotchi.stage.controls-island.logging-in') : t('tamagotchi.stage.controls-island.sign-in') }}
     </MenuItem>
@@ -272,7 +273,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
-    <MenuSeparator />
+    <MenuSeparator v-if="!isNimiSession()" />
 
     <!-- Character -->
     <DropdownMenuSub>

@@ -9,7 +9,6 @@ import {
   ensureNimiShellMounted,
   getNimiShell,
   hasElectronRuntime,
-
 } from '@nimiplatform/app-shell/runtime'
 import { PiniaColada } from '@pinia/colada'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
@@ -17,7 +16,6 @@ import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
 import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
-import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
 import { bindNimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
@@ -89,7 +87,6 @@ configureAnalyticsAdapter(async (options) => {
   const { loadAnalyticsProviders } = await import('@proj-airi/stage-ui/libs/product-signals/providers')
   return loadAnalyticsProviders(options)
 })
-registerAuthorizationHandler(browserAuthorizationHandler)
 
 const windowContext = resolveRendererWindowContext()
 const pinia = createPinia()

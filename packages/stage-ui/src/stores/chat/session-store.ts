@@ -73,7 +73,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
-  const { userId, canSyncAiriChats, token: authToken } = storeToRefs(useAuthStore())
+  const { userId, canSyncAiriChats, token: authToken, authMode, isAuthenticated } = storeToRefs(useAuthStore())
   const syncPreferences = useSyncPreferencesStore()
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
   const chatSyncEnabled = computed(() => syncPreferences.isEnabled('chats'))
@@ -1392,6 +1392,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       serverUrl: SERVER_URL,
       // Reactive read — see `createChatWsUrlRef` contract.
       getToken: () => authToken.value,
+      getAuthMode: () => authMode.value,
+      isAuthenticated: () => isAuthenticated.value,
     })
 
     wsClient.onNewMessages((payload) => {
@@ -1852,8 +1854,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * The stage, the prompt controls, the background, and the settings pages read the active character, so they follow the chat.
    * See `docs/ai/adr/2026-11-13-chat-selects-character.md`.
    */
-  async function setActiveSession(sessionId: string) {
-    activeSessionId.value = sessionId
+  async function setActiveSession(sessionId: string, isCurrentPick?: () => boolean) {
+    // A rail pick can give way to a partner while the chat loads. Direct chat selections take effect immediately.
+    if (!isCurrentPick || !ready.value)
+      activeSessionId.value = sessionId
 
     if (!ready.value) {
       if (!hasKnownSession(sessionId))
@@ -1864,8 +1868,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await useChatSessionStore(pinia).loadSession(sessionId)
     // The load can take time, and the user can select another session during it. Only the newest selection activates
     // its character. An older one would move every window to the index session of its character.
-    if (activeSessionId.value !== sessionId)
+    if (isCurrentPick) {
+      if (!isCurrentPick())
+        return
+      activeSessionId.value = sessionId
+    }
+    else if (activeSessionId.value !== sessionId) {
       return
+    }
 
     const [characterId] = characterMembersOf(sessionId)
     // A session of a character that this device does not have keeps the active character.
