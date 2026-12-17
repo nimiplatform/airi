@@ -38,18 +38,20 @@ if (dev) {
 }
 else {
   const args = [windows ? '--win' : '--mac', windows ? '--x64' : '--arm64', '--dir', '--publish', 'never']
-  // The managed Nimi workflow has no Developer ID. Seal the final app
-  // with the same ad hoc identity as the App Tools Electron template.
-  if (!windows && process.env.GITHUB_ACTIONS === 'true' && process.env.NIMI_APP_PRODUCTION === 'true') {
-    args.push('-c.mac.identity=-', '-c.mac.timestamp=none', '-c.mac.notarize=false', '-c.mac.hardenedRuntime=false')
-  }
-  else if (!windows && process.env.AIRI_LOCAL_MAC_SIGNING === '1') {
+  const managedMac = !windows && process.env.GITHUB_ACTIONS === 'true' && process.env.NIMI_APP_PRODUCTION === 'true'
+  const localMac = !windows && process.env.AIRI_LOCAL_MAC_SIGNING === '1'
+  if (managedMac || localMac)
+    args.push('-c.mac.timestamp=none', '-c.mac.notarize=false')
+  // App Tools verifies the final bundle even when the builder has no signing certificate.
+  if (managedMac || (localMac && process.env.CSC_IDENTITY_AUTO_DISCOVERY === 'false'))
+    args.push('-c.mac.identity=-', '-c.mac.hardenedRuntime=false')
+  if (localMac && !managedMac) {
     const electron = require.resolve('electron/package.json')
     const dist = resolve(dirname(electron), 'dist')
     const installedVersion = (await readFile(resolve(dist, 'version'), 'utf8')).trim().replace(/^v/, '')
     if (installedVersion !== require(electron).version)
       throw new Error('The installed Electron distribution must match the locked Electron package.')
-    args.push('-c.mac.timestamp=none', '-c.mac.notarize=false', `-c.electronDist=${dist}`)
+    args.push(`-c.electronDist=${dist}`)
   }
   run('electron-builder', args)
   if (process.env.GITHUB_ACTIONS === 'true')
