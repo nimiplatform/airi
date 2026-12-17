@@ -99,6 +99,33 @@ describe('nimi partner stage', () => {
     expect(stage.value?.model).toBeUndefined()
   })
 
+  it('changes the binding shared with the chat window in one delivery', async () => {
+    let target = 'west'
+    const receive = vi.fn(async ({ action, displayId }) => ({
+      state: action === 'read' || (action === 'poll' && displayId !== target) ? 'prepare' : 'active',
+      displayId: target,
+      revision: '3',
+      agentHandle: `handle-${target}`,
+      conversationAnchorId: 'conversation',
+      format: 'vrm',
+      data: Uint8Array.of(2, 9),
+      total: 2,
+    }))
+    connect(vi.fn(), vi.fn(), false, receive)
+    const stage = effects.run(() => useNimiPartnerStage({
+      recall: vi.fn(async () => {}),
+      visible: () => true,
+      muted: () => true,
+      mounted: () => true,
+      report: vi.fn(),
+    }))!
+    await vi.waitFor(() => expect(stage.value?.partner?.agentHandle).toBe('handle-west'))
+    expect(localStorage.getItem('airi/nimi/selected-partner')).toBe('binding-west')
+    target = 'east'
+    await vi.waitFor(() => expect(stage.value?.partner?.agentHandle).toBe('handle-east'), { timeout: 2000 })
+    expect(localStorage.getItem('airi/nimi/selected-partner')).toBe('binding-east')
+  })
+
   it('keeps chat available without loading restricted partner settings', async () => {
     const snapshot = vi.fn()
     connect(snapshot, vi.fn(), false)

@@ -18,7 +18,7 @@ import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
 import { TachieScene } from '@proj-airi/stage-ui-tachie'
-import { ThreeScene } from '@proj-airi/stage-ui-three'
+import { LayeredScene, ThreeScene } from '@proj-airi/stage-ui-three'
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
 import { createQueue } from '@proj-airi/stream-kit'
 import { Callout } from '@proj-airi/ui'
@@ -77,6 +77,7 @@ const componentState = defineModel<'pending' | 'loading' | 'mounted'>('state', {
 // const { getDb } = useDuckDb()
 // const transformersProvider = createTransformers({ embedWorkerURL })
 
+const layeredViewerRef = ref<InstanceType<typeof LayeredScene>>()
 const vrmViewerRef = ref<InstanceType<typeof ThreeScene>>()
 const live2dSceneRef = ref<InstanceType<typeof Live2DScene>>()
 const spineSceneRef = ref<InstanceType<typeof SpineScene>>()
@@ -702,6 +703,8 @@ watch([stageModelRenderer, () => props.paused], ([renderer]) => {
 }, { immediate: true })
 
 function canvasElement() {
+  if (stageModelRenderer.value === 'glb')
+    return layeredViewerRef.value?.canvasElement()
   if (stageModelRenderer.value === 'live2d')
     return live2dSceneRef.value?.canvasElement()
 
@@ -726,6 +729,8 @@ function readRenderTargetRegionAtClientPoint(clientX: number, clientY: number, r
 }
 
 async function captureCharacterFrame() {
+  if (stageModelRenderer.value === 'glb')
+    return layeredViewerRef.value?.captureFrame()
   if (stageModelRenderer.value === 'live2d')
     return live2dSceneRef.value?.captureFrame()
   if (stageModelRenderer.value === 'vrm')
@@ -794,6 +799,14 @@ defineExpose({
         :live2d-render-scale="live2dRenderScale"
         @error="handleStageRenderError"
         @touch="!partnerStage && avatarTouchAggregator.record($event)"
+      />
+      <LayeredScene
+        v-if="partnerStage?.model?.layers && showStage"
+        ref="layeredViewerRef"
+        v-model:state="componentState"
+        :model="partnerStage.model.layers"
+        :listening-event="partnerStage.listening"
+        :paused="paused"
       />
       <ThreeScene
         v-if="stageModelRenderer === 'vrm' && showStage"

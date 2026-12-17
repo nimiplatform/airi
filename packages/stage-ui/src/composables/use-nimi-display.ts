@@ -1,6 +1,8 @@
 import type { NimiAppScope } from '@nimiplatform/app-shell'
+import type { LayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 
 import { errorMessageFrom } from '@moeru/std'
+import { prepareLayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 import { storeToRefs } from 'pinia'
 import { shallowRef, watch } from 'vue'
 
@@ -45,17 +47,20 @@ async function readDisplayMaterial(client: Receiver, display: Delivery, part: 'b
   }
 }
 
-interface DisplayModel {
-  renderer: 'vrm'
+/** One stage owns the local URLs and the optional pre-rendered layer canvas. */
+export interface PartnerModel {
+  renderer: 'vrm' | 'live2d' | 'glb'
+  layers?: LayeredGltf
   url: string
   id: string
   file: File
   animation?: string
 }
 
-function dispose(model: DisplayModel | undefined) {
+function dispose(model: PartnerModel | undefined) {
   if (!model)
     return
+  model.layers?.dispose()
   URL.revokeObjectURL(model.url)
   if (model.animation)
     URL.revokeObjectURL(model.animation)
@@ -72,7 +77,7 @@ function canPlay(display: Delivery) {
 export function useNimiDisplay(desktop: DesktopStage) {
   const partners = useNimiPartnersStore()
   const { scope, binding, state } = storeToRefs(partners)
-  const model = shallowRef<DisplayModel>()
+  const model = shallowRef<PartnerModel>()
   const listening = shallowRef('')
   const voice = shallowRef<{ report: (error: unknown) => void, signal: AbortSignal, read: () => Promise<Uint8Array<ArrayBuffer>>, current: () => Promise<boolean> }>()
 
@@ -105,7 +110,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
       voice.value = undefined
     }
 
-    function clear() {
+    function replaceModel(next?: PartnerModel) {
       silence()
       appearance?.abort()
       active = undefined
@@ -113,14 +118,14 @@ export function useNimiDisplay(desktop: DesktopStage) {
       visibility = ''
       consumed.clear()
       dispose(model.value)
-      model.value = undefined
+      model.value = next
     }
 
     async function release() {
       const displayId = active?.displayId
       if (binding.value === mountedBinding)
         binding.value = ''
-      clear()
+      replaceModel()
       mountedBinding = ''
       if (displayId && !session?.signal.aborted)
         await receiver.receive({ action: 'release', displayId })
@@ -152,9 +157,13 @@ export function useNimiDisplay(desktop: DesktopStage) {
     async function prepare(request: Delivery) {
       const { displayId } = request
       let committed = request.state === 'active'
+      let layers: LayeredGltf | undefined
       try {
-        if (request.format !== 'vrm')
-          throw new Error('AIRI needs a VRM partner body.')
+        const format = request.format
+        if (format !== 'vrm' && format !== 'glb')
+          throw new Error('AIRI needs a VRM or animated GLB body.')
+        if (format === 'glb' && request.hasMotion)
+          throw new Error('A layered GLB must contain its own Listening motion.')
         if (!state.value?.references.some(item => item.agentHandle === request.agentHandle))
           await partners.refresh()
         const target = state.value?.references.find(item => item.agentHandle === request.agentHandle)
@@ -162,37 +171,42 @@ export function useNimiDisplay(desktop: DesktopStage) {
           throw new Error('The requested partner is unavailable.')
         const body = await readDisplayMaterial(receiver, request, 'body', signal)
         const motion = request.hasMotion ? await readDisplayMaterial(receiver, request, 'motion', signal) : undefined
+        if (format === 'glb') {
+          layers = await prepareLayeredGltf(body.buffer)
+          signal.throwIfAborted()
+        }
         const opened = await conversation.open({ agentHandle: target.agentHandle })
         signal.throwIfAborted()
         if (opened.conversationAnchorId !== request.conversationAnchorId)
           throw new Error('The partner conversation changed.')
         const next = committed ? request : await receiver.receive({ action: 'activate', displayId })
         signal.throwIfAborted()
-        if (next.state !== 'active' || next.displayId !== displayId || next.revision !== request.revision)
+        if (next.state !== 'active' || next.displayId !== displayId || next.revision !== request.revision || next.format !== format || next.agentHandle !== request.agentHandle || next.conversationAnchorId !== request.conversationAnchorId)
           throw new Error('The display request expired.')
         committed = true
         const old = active
-        if (old && mountedBinding !== target.agentBinding)
-          binding.value = ''
-        clear()
-        const file = new File([body], 'model.vrm', { type: 'model/gltf-binary' })
-        active = next
-        mountedBinding = target.agentBinding
-        if (next.voiceId)
-          consumed.add(next.voiceId)
-        model.value = {
-          renderer: 'vrm',
+        const file = new File([body], format === 'glb' ? 'model.glb' : 'model.vrm', { type: 'model/gltf-binary' })
+        replaceModel({
+          renderer: format,
+          layers,
           id: `nimi-${displayId}-${next.revision}`,
           file,
           url: URL.createObjectURL(file),
           animation: motion ? URL.createObjectURL(new Blob([motion], { type: 'model/gltf-binary' })) : undefined,
-        }
+        })
+        layers = undefined
+        active = next
+        mountedBinding = target.agentBinding
+        if (next.voiceId)
+          consumed.add(next.voiceId)
+        // VueUse pauses storage writes until the next tick after a change.
+        // Publishing an empty selection first leaves other windows on that empty value.
         binding.value = mountedBinding
         if (old && old.displayId !== displayId)
           await receiver.receive({ action: 'release', displayId: old.displayId })
         signal.throwIfAborted()
         await desktop.recall()
-        if (motion && !signal.aborted)
+        if ((motion || format === 'glb') && !signal.aborted)
           void observe(next).catch(report)
       }
       catch (cause) {
@@ -203,6 +217,9 @@ export function useNimiDisplay(desktop: DesktopStage) {
         else
           await receiver.receive({ action: 'reject', displayId })
         report(cause)
+      }
+      finally {
+        layers?.dispose()
       }
     }
 
@@ -280,7 +297,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
       stopWatching()
       lifetime.abort()
       clearTimeout(timer)
-      clear()
+      replaceModel()
     }
     session.signal.addEventListener('abort', stop, { once: true })
     cleanup(() => {

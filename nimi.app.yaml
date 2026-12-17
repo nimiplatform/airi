@@ -18,7 +18,7 @@ app_access:
   - agent.local
   - agent.configure
   - agent.embodiment
-embodiment_formats: [vrm, vrma]
+embodiment_formats: [vrm, vrma, glb]
 ai_slots:
   - slot_id: main
     capability_contract: text.generate

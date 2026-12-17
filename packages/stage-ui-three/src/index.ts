@@ -1,3 +1,4 @@
+export { default as LayeredScene } from './components/LayeredScene.vue'
 export { default as ThreeScene } from './components/ThreeScene.vue'
 
 export * from './composables/hit-test'

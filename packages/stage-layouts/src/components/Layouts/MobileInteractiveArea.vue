@@ -702,7 +702,7 @@ onUnmounted(() => {
         v-model:scale="modelScale"
         v-model:position="modelPosition"
       />
-      <ViewControls v-else variant="mobile-stage" :renderer="stageModelRenderer" />
+      <ViewControls v-else-if="stageModelRenderer !== 'glb'" variant="mobile-stage" :renderer="stageModelRenderer" />
     </div>
   </div>
 </template>

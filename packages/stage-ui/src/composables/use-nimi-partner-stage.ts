@@ -1,6 +1,9 @@
-import type { DesktopStage } from './use-nimi-display'
+import type { LayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
+
+import type { DesktopStage, PartnerModel } from './use-nimi-display'
 
 import { errorMessageFrom } from '@moeru/std'
+import { prepareLayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 import { storeToRefs } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 
@@ -13,7 +16,7 @@ export type NimiPartnerStage = NonNullable<ReturnType<typeof useNimiPartnerStage
 export function useNimiPartnerStage(desktop?: DesktopStage) {
   const display = desktop ? useNimiDisplay(desktop) : undefined
   const { selected, scope, partnerMode, state } = storeToRefs(useNimiPartnersStore())
-  const model = shallowRef<{ renderer: 'live2d' | 'vrm', url: string, id: string, file: File, animation?: string }>()
+  const model = shallowRef<PartnerModel>()
   const error = shallowRef('')
   const loading = shallowRef(false)
 
@@ -31,8 +34,10 @@ export function useNimiPartnerStage(desktop?: DesktopStage) {
     let current = true
     let url: string | undefined
     let animation: string | undefined
+    let layers: LayeredGltf | undefined
     cleanup(() => {
       current = false
+      layers?.dispose()
       if (animation)
         URL.revokeObjectURL(animation)
       if (url)
@@ -44,15 +49,24 @@ export function useNimiPartnerStage(desktop?: DesktopStage) {
       const { profile } = await presentation.snapshot({ agentHandle })
       if (!current || active.signal.aborted || !profile?.avatarAssetRef || !profile.contentFormat)
         return
-      if (profile.contentFormat !== 'vrm' && profile.contentFormat !== 'live2d')
-        throw new Error('AIRI supports Live2D and VRM partner models.')
+      if (profile.contentFormat !== 'vrm' && profile.contentFormat !== 'live2d' && profile.contentFormat !== 'glb')
+        throw new Error('AIRI supports Live2D, VRM and animated GLB partner models.')
       const asset = await presentation.readAsset({ agentHandle, assetRef: profile.avatarAssetRef })
       if (!current || active.signal.aborted)
         return
       if (asset.role !== 'avatar' || asset.contentFormat !== profile.contentFormat)
         throw new Error('The partner appearance changed.')
       // The Live2D ZIP loader selects its decoder by the local file extension.
-      const file = new File([new Uint8Array(asset.content)], profile.contentFormat === 'live2d' ? 'model.zip' : 'model.vrm', { type: asset.mediaType })
+      const body = new Uint8Array(asset.content)
+      const fileName = profile.contentFormat === 'live2d' ? 'model.zip' : `model.${profile.contentFormat}`
+      const file = new File([body], fileName, { type: asset.mediaType })
+      if (profile.contentFormat === 'glb') {
+        layers = await prepareLayeredGltf(body.buffer)
+        if (!current || active.signal.aborted) {
+          layers.dispose()
+          return
+        }
+      }
       if (profile.motionAssetRef) {
         const motion = await presentation.readAsset({ agentHandle, assetRef: profile.motionAssetRef })
         if (!current || active.signal.aborted)
@@ -62,7 +76,7 @@ export function useNimiPartnerStage(desktop?: DesktopStage) {
         animation = URL.createObjectURL(new Blob([new Uint8Array(motion.content)], { type: motion.mediaType }))
       }
       url = URL.createObjectURL(file)
-      model.value = { renderer: profile.contentFormat, url, file, animation, id: `nimi-model-${asset.sha256}-${profile.workRevision}` }
+      model.value = { renderer: profile.contentFormat, url, file, animation, layers, id: `nimi-model-${asset.sha256}-${profile.workRevision}` }
     }
     catch (cause) {
       if (current && !active.signal.aborted)

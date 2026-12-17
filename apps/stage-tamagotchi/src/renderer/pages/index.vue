@@ -138,7 +138,7 @@ const { fadeOnHoverEnabled } = storeToRefs(useControlsIslandStore())
 const modelSettingsRuntimeOwnerInstanceId = `tamagotchi-main-stage:${Math.random().toString(36).slice(2, 10)}`
 const shouldUseThreeTransparencyHitTest = computed(() => shouldSampleStageTransparency({
   componentState: componentStateStage.value,
-  stageModelRenderer: stageModelRenderer.value,
+  stageModelRenderer: stageModelRenderer.value === 'glb' ? undefined : stageModelRenderer.value,
   stagePaused: stagePaused.value,
 }))
 /**
@@ -660,7 +660,8 @@ watch(
 
 useModelSettingsRuntimeOwner({
   ownerInstanceId: modelSettingsRuntimeOwnerInstanceId,
-  renderer: () => stageModelRenderer.value,
+  // The embedded layers have no adjustable card model settings.
+  renderer: () => stageModelRenderer.value === 'glb' ? undefined : stageModelRenderer.value,
   runtimeSnapshot: modelSettingsRuntimeSnapshot,
 })
 

@@ -116,7 +116,7 @@ const { activateCharacter } = useCharacterActivation()
       <div :class="['relative flex flex-1 flex-row gap-x-2 gap-y-0 <md:flex-col']">
         <div class="stage-character relative min-w-1/2 flex-1">
           <div
-            v-if="stageModelRenderer && (!isMobile || stageModelRenderer !== 'live2d')"
+            v-if="stageModelRenderer && stageModelRenderer !== 'glb' && (!isMobile || stageModelRenderer !== 'live2d')"
             :class="[
               'absolute z-15 px-3',
               isMobile ? 'left-0' : 'left-18',

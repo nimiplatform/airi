@@ -16,6 +16,7 @@
   },
   "exports": {
     "./assets/vrm": "./src/assets/vrm/index.ts",
+    "./composables/layered-gltf": "./src/composables/layered-gltf.ts",
     "./composables/vrm": "./src/composables/vrm/index.ts",
     "./trace": "./src/trace/index.ts",
     "./utils/vrm-preview": "./src/utils/vrm-preview.ts",
