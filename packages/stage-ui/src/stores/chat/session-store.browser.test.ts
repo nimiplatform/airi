@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
+import { useCharacterPick } from '../../composables/use-character-pick'
+import { characterLastChatsRepo } from '../../database/repos/character-last-chats.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { nimiChatSpaceKey } from '../../libs/nimi-chat-space'
 import { useAuthStore } from '../auth'
@@ -88,7 +90,7 @@ const syncedContexts: Array<{
   container: HTMLDivElement
 }> = []
 
-function createSyncedContext(namespace: string, leadership: LeadershipMode, chatSpace?: string) {
+function createSyncedContext(namespace: string, leadership: LeadershipMode, chatSpace?: string, onSetup?: () => void) {
   const pinia = createPinia()
   const runtime = createSyncedPiniaPlugin({
     callTimeout: 1000,
@@ -109,6 +111,7 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode, chat
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()
+    onSetup?.()
     return () => h('div')
   } }))
   if (chatSpace)
@@ -145,6 +148,74 @@ describe('chat session synchronization', () => {
       expect(chatSessionsRepo.getIndex).toHaveBeenCalledWith(`nimi:${space}`)
     }
     expect(chatSyncMocks.clients).toHaveLength(0)
+  })
+
+  it('keeps the current chat when a partner replaces a pending character pick', async () => {
+    let picker!: ReturnType<typeof useCharacterPick>
+    const context = createSyncedContext(`chat-session:${crypto.randomUUID()}`, 'leader-only', undefined, () => {
+      picker = useCharacterPick()
+    })
+    await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
+    const chat = useChatSessionStore(context.pinia)
+    await chat.initialize()
+    const previous = chat.activeSessionId
+    const history = Promise.withResolvers<Record<string, string>>()
+    const read = vi.spyOn(characterLastChatsRepo, 'get').mockReturnValueOnce(history.promise)
+    const save = vi.spyOn(characterLastChatsRepo, 'save').mockResolvedValue(undefined)
+    try {
+      const pick = picker.selectCharacter('background-character')
+      await vi.waitFor(() => expect(read).toHaveBeenCalled())
+      picker.cancelPick()
+      history.resolve({})
+      await pick
+      expect(chat.activeSessionId).toBe(previous)
+      expect(useAiriCardStore(context.pinia).activeCardId).toBe('default')
+
+      const next = await chat.ensureCharacterSession('background-character')
+      const stop = chat.$onAction(({ name }) => {
+        if (name === 'loadSession')
+          picker.cancelPick()
+      })
+      await picker.selectCharacter('background-character')
+      stop()
+      expect(chat.activeSessionId).toBe(previous)
+      expect(useAiriCardStore(context.pinia).activeCardId).toBe('default')
+
+      await picker.selectCharacter('background-character')
+      expect(chat.activeSessionId).toBe(next)
+      expect(useAiriCardStore(context.pinia).activeCardId).toBe('background-character')
+    }
+    finally {
+      read.mockRestore()
+      save.mockRestore()
+    }
+  })
+
+  it('keeps a direct chat selection while a character pick waits for the last chat', async () => {
+    let picker!: ReturnType<typeof useCharacterPick>
+    const context = createSyncedContext(`chat-session:${crypto.randomUUID()}`, 'leader-only', undefined, () => {
+      picker = useCharacterPick()
+    })
+    await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
+    const chat = useChatSessionStore(context.pinia)
+    await chat.initialize()
+    const selected = await chat.createSession('default', { setActive: false })
+    const history = Promise.withResolvers<Record<string, string>>()
+    const read = vi.spyOn(characterLastChatsRepo, 'get').mockReturnValueOnce(history.promise)
+    const save = vi.spyOn(characterLastChatsRepo, 'save').mockResolvedValue(undefined)
+    try {
+      const pick = picker.selectCharacter('background-character')
+      await vi.waitFor(() => expect(read).toHaveBeenCalled())
+      await chat.setActiveSession(selected)
+      history.resolve({})
+      await pick
+      expect(chat.activeSessionId).toBe(selected)
+      expect(useAiriCardStore(context.pinia).activeCardId).toBe('default')
+    }
+    finally {
+      read.mockRestore()
+      save.mockRestore()
+    }
   })
 
   it('recovers one persistent external session through the leader without changing local selection', async () => {

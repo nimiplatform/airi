@@ -65,6 +65,9 @@ export function stageWebPwa() {
         /^\/ui\//,
         /^\/remote-assets\//,
         /^\/api\//,
+        /^\/bff\//,
+        /^\/cloud\//,
+        /^\/ws\//,
       ],
     },
   })

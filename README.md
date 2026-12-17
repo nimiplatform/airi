@@ -272,7 +272,7 @@ Capable of
 
 ## Nimi edition
 
-This fork starts from Project AIRI 0.15.4 at [a94f86b](https://github.com/moeru-ai/airi/commit/a94f86b70404b1167d8d8d17d17144f5820da268). The Nimi edition focuses on character chat, speech and character interactions. Desktop uses Stage Tamagotchi's native windows.
+This fork includes Project AIRI 0.16.0 at [0e93691](https://github.com/moeru-ai/airi/commit/0e936910fbd40db3ba55484a437a8799706cff0e). The Nimi edition focuses on character chat, speech and character interactions. Desktop uses Stage Tamagotchi's native windows.
 
 Use Node.js 24.24.0 or later in the 24.x series and pnpm 10.34.9. The root lockfile resolves the public Nimi packages.
 

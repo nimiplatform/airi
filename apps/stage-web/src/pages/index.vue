@@ -9,7 +9,6 @@ import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/th
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
 import { CharacterRail, HoloCoupon } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
-import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
 import { useNimiPartnerStage } from '@proj-airi/stage-ui/composables/use-nimi-partner-stage'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
@@ -18,7 +17,7 @@ import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -89,8 +88,15 @@ const cursorPosition = computed(() => ({
 }))
 
 const router = useRouter()
-// The rail over the stage switches the active character.
-const { activateCharacter } = useCharacterActivation()
+/** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */
+const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
+
+async function selectCharacter(characterId: string) {
+  // The rail clears the partner binding before it emits. Vue mounts the chat panel on the next render.
+  if (!interactiveArea.value)
+    await nextTick()
+  await interactiveArea.value?.selectCharacter(characterId)
+}
 </script>
 
 <template>
@@ -125,10 +131,14 @@ const { activateCharacter } = useCharacterActivation()
           >
             <ViewControlSlider :renderer="stageModelRenderer" />
           </div>
+          <!-- The island of the floating chat: avatars only, with the names in tooltips. A right click edits a character. -->
           <CharacterRail
             v-if="!isMobile"
+            variant="island"
+            editable
             :class="['absolute left-3 top-1/2 z-16 -translate-y-1/2']"
-            @select="activateCharacter"
+            @select="selectCharacter"
+            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
             @manage="router.push('/settings/airi-card')"
           />
           <WidgetStage
@@ -143,8 +153,8 @@ const { activateCharacter } = useCharacterActivation()
           />
         </div>
         <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
-        <NimiPartnerChat v-if="!isMobile && partners.partnerMode" class="absolute right-4 h-[85dvh]! w-[min(440px,45%)]!" />
-        <InteractiveArea v-else-if="!isMobile" :class="['absolute right-4 h-[85dvh] w-[min(440px,45%)] flex flex-col']" />
+        <NimiPartnerChat v-if="!isMobile && partners.partnerMode" :class="['absolute right-4 h-[85dvh]! w-[min(440px,45%)]!']" />
+        <InteractiveArea v-else-if="!isMobile" ref="interactive-area" :class="['absolute bottom-4 right-4 top-0 w-[min(440px,45%)]']" />
       </div>
       <HoloCoupon />
     </div>
