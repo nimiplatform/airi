@@ -10,6 +10,7 @@ import { useNimiPartnersStore } from '../stores/nimi-partners'
 
 type Receiver = NimiAppScope['client']['embodiment']
 type Delivery = Awaited<ReturnType<Receiver['receive']>>
+type Visibility = Extract<Parameters<Receiver['receive']>[0]['action'], 'visible' | 'hidden' | 'muted'>
 
 /** Only the desktop stage owns the display. Secondary chat windows follow its partner binding. */
 export interface DesktopStage {
@@ -93,7 +94,8 @@ export function useNimiDisplay(desktop: DesktopStage) {
     let audio: AbortController | undefined
     let appearance: AbortController | undefined
     let timer: ReturnType<typeof setTimeout>
-    let visibility = ''
+    let visibility: Visibility | undefined
+    let pendingVisibility: Promise<void> | undefined
     const consumed = new Set<string>()
 
     let lastIssue = ''
@@ -115,7 +117,8 @@ export function useNimiDisplay(desktop: DesktopStage) {
       appearance?.abort()
       active = undefined
       listening.value = ''
-      visibility = ''
+      visibility = undefined
+      pendingVisibility = undefined
       consumed.clear()
       dispose(model.value)
       model.value = next
@@ -253,7 +256,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
     async function updateVisibility() {
       if (!active)
         return
-      let action: 'visible' | 'hidden' | 'muted' = 'hidden'
+      let action: Visibility = 'hidden'
       if (desktop.visible() && desktop.mounted())
         action = desktop.muted() ? 'muted' : 'visible'
       if (action === 'hidden')
@@ -262,8 +265,36 @@ export function useNimiDisplay(desktop: DesktopStage) {
         silence()
       if (visibility === action)
         return
+
+      // The first frame can mount while the pre-mount hidden report is still
+      // in flight. Runtime applies reports in arrival order for this display.
+      const { displayId } = active
+      const previous = pendingVisibility
+      const send = async () => {
+        if (previous)
+          await previous.catch(report)
+        if (signal.aborted || active?.displayId !== displayId)
+          return
+        // Never grant playback to a window that went silent while waiting.
+        if (action === 'visible' && !audible())
+          return
+        await receiver.receive({ action, displayId })
+      }
       visibility = action
-      await receiver.receive({ action, displayId: active.displayId })
+      const sent = send()
+      pendingVisibility = sent
+      try {
+        await sent
+      }
+      catch (error) {
+        if (pendingVisibility === sent)
+          visibility = undefined
+        throw error
+      }
+      finally {
+        if (pendingVisibility === sent)
+          pendingVisibility = undefined
+      }
     }
 
     async function poll() {

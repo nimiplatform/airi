@@ -1,5 +1,17 @@
 # AIRI for Nimi
 
+## 0.15.14
+
+### Desktop partners
+
+- Choose AIRI in Nimi Home to show a partner on your desktop. AIRI opens the same conversation and plays listening motions in VRM scenes with a matching VRMA or in animated GLB files.
+- A late window update could leave Home waiting while the character was already visible. AIRI now reports window changes in order.
+- A stopped reply keeps its text and a separate status. If a send is uncertain, AIRI checks the original request before sending again.
+
+### To contributors
+
+- This Nimi build includes upstream AIRI 0.16.0. Local macOS builds with certificate discovery turned off use an ad hoc signature. They have no Apple Developer ID signature or notarization.
+
 ## 0.15.13
 
 ### Chat and companion controls

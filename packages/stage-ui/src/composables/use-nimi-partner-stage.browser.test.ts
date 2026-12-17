@@ -48,6 +48,57 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it.each(['visible', 'muted'])('reports the latest %s state after a slow hidden acknowledgement', async (state) => {
+    const mounted = ref(false)
+    const muted = ref(false)
+    const hidden = Promise.withResolvers<void>()
+    let phase = 'prepare'
+    const receive = vi.fn(async ({ action }) => {
+      if (action === 'activate')
+        phase = 'active'
+      if (action === 'hidden')
+        await hidden.promise
+      return {
+        state: phase,
+        displayId: 'cold-stage',
+        revision: '9',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    effects.run(() => useNimiPartnerStage({
+      recall: vi.fn(async () => {}),
+      visible: () => true,
+      mounted: () => mounted.value,
+      muted: () => muted.value,
+      report,
+    }))
+    const hiddenReport = { action: 'hidden', displayId: 'cold-stage' }
+    const visibleReport = { action: 'visible', displayId: 'cold-stage' }
+    try {
+      await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(hiddenReport))
+      mounted.value = true
+      muted.value = state === 'muted'
+      await Promise.resolve()
+      expect(receive).not.toHaveBeenCalledWith(visibleReport)
+      expect(receive).not.toHaveBeenCalledWith({ action: 'muted', displayId: 'cold-stage' })
+      hidden.resolve()
+      await vi.waitFor(() => expect(receive).toHaveBeenCalledWith({ action: state, displayId: 'cold-stage' }))
+      if (muted.value)
+        expect(receive).not.toHaveBeenCalledWith(visibleReport)
+      expect(report).not.toHaveBeenCalled()
+    }
+    finally {
+      session.abort()
+      hidden.resolve()
+    }
+  })
+
   it('receives the named partner and discards voice when the stage hides', async () => {
     const body = Uint8Array.of(8, 3, 9)
     const visible = ref(true)
