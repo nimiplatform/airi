@@ -15,12 +15,18 @@ export interface GLTFUserdata extends Record<string, any> {
   vrmAnimations: VRMAnimation[]
 }
 
-export async function loadVRMAnimation(url: string) {
+/** The retargeter rebuilds bone tracks with linear interpolation. Reject other authored curves before conversion. */
+export async function loadVRMAnimation(url: string, options?: { authored?: boolean }) {
   const loader = useVRMLoader()
 
   // load VRM Animation .vrma file
   const gltf = await loader.loadAsync(url)
 
+  if (options?.authored) {
+    const clips = gltf.parser.json.animations
+    if (!Array.isArray(clips) || clips.length !== 1 || clips[0].samplers.some((sampler: { interpolation?: string }) => (sampler.interpolation ?? 'LINEAR') !== 'LINEAR'))
+      throw new Error('This stage requires one linear VRMA clip.')
+  }
   const userData = gltf.userData as GLTFUserdata
   if (!userData.vrmAnimations) {
     console.warn('No VRM animations found in the .vrma file')

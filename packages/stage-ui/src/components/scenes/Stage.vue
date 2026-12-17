@@ -415,7 +415,58 @@ const avatarTouchAggregator = createAvatarTouchAggregator({
 const speechDestination = audioContext.createGain()
 speechDestination.connect(audioContext.destination)
 /** Connects a renderer node, for example the VRM or MMD lip sync worklet, to the played speech. */
-const connectSpeech = (node: AudioNode) => voice.connectSpeechNode(node)
+const partnerOutput = audioContext.createGain()
+partnerOutput.connect(speechDestination)
+function connectSpeech(node: AudioNode) {
+  const disconnect = voice.connectSpeechNode(node)
+  partnerOutput.connect(node)
+  return () => {
+    partnerOutput.disconnect(node)
+    disconnect()
+  }
+}
+
+watch(() => props.partnerStage?.voice, async (utterance, _, cleanup) => {
+  if (!utterance)
+    return
+  let source: AudioBufferSourceNode | undefined
+  let cancelled = false
+  function stop() {
+    cancelled = true
+    if (source) {
+      source.onended = null
+      source.stop()
+      source.disconnect()
+      source = undefined
+      resetSpeakingState()
+    }
+  }
+  utterance.signal.addEventListener('abort', stop, { once: true })
+  cleanup(() => {
+    utterance.signal.removeEventListener('abort', stop)
+    stop()
+  })
+  try {
+    const bytes = await utterance.read()
+    if (cancelled)
+      return
+    const audio = await audioContext.decodeAudioData(bytes.buffer)
+    if (cancelled || !await utterance.current() || cancelled)
+      return
+    if (audioContext.state !== 'running')
+      throw new Error('Audio playback is paused.')
+    source = audioContext.createBufferSource()
+    source.buffer = audio
+    source.connect(partnerOutput)
+    source.onended = stop
+    source.start()
+    nowSpeaking.value = true
+  }
+  catch (error) {
+    if (!cancelled)
+      utterance.report(error)
+  }
+}, { flush: 'sync' })
 // setTargetAtTime smooths slider drags into the gain, so volume changes do not click.
 watch(speechVolume, (volume) => {
   speechDestination.gain.setTargetAtTime(volume, audioContext.currentTime, 0.05)
@@ -697,6 +748,7 @@ onUnmounted(() => {
   viewUpdateCleanups.forEach(dispose => dispose?.())
   disconnectVoiceOutput()
   releaseSpeechPlayerRole()
+  partnerOutput.disconnect()
   speechDestination.disconnect()
 })
 
@@ -754,6 +806,8 @@ defineExpose({
         :model-src="stageModelSelectedUrl"
         :cursor-position="cursorPosition"
         :idle-animation="animations.idleLoop.toString()"
+        :listening-animation="partnerStage?.model?.animation"
+        :listening-event="partnerStage?.listening"
         :paused="paused"
         :show-axes="stageViewControlsEnabled"
         :enable-orbit-controls="props.enableOrbitControls"

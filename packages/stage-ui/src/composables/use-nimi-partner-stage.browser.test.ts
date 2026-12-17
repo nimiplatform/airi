@@ -2,7 +2,7 @@ import type { NimiAppScope, NimiAppSession, NimiAppSessionSnapshot } from '@nimi
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope } from 'vue'
+import { effectScope, ref } from 'vue'
 
 import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
 import { useNimiPartnersStore } from '../stores/nimi-partners'
@@ -32,13 +32,13 @@ afterEach(() => {
   localStorage.removeItem('airi/nimi/selected-partner')
 })
 
-function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeof vi.fn>, agentManagement = true) {
+function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeof vi.fn>, agentManagement = true, receive?: ReturnType<typeof vi.fn>) {
   const lifetime = new AbortController()
   const scope = {
     viewKey: 'test',
     features: { agentManagement, localAgents: true },
     signal: lifetime.signal,
-    client: { agents: { listReferences: async () => references }, agentConfigure: { presentation: { snapshot, readAsset } } },
+    client: { embodiment: { receive }, conversation: { open: async () => ({ conversationAnchorId: 'conversation' }) }, agents: { listReferences: async () => references }, agentConfigure: { presentation: { snapshot, readAsset } } },
   } as unknown as NimiAppScope
   nimiSnapshot.value = {
     runtime: { status: 'connected', scope },
@@ -48,6 +48,57 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it('receives the named partner and discards voice when the stage hides', async () => {
+    const body = Uint8Array.of(8, 3, 9)
+    const visible = ref(true)
+    const recall = vi.fn(async () => {})
+    const report = vi.fn()
+    const manualRead = vi.fn()
+    let phase = 'prepare'
+    const receive = vi.fn(async ({ action, displayId, material }) => {
+      if (action === 'activate')
+        phase = 'active'
+      if (action === 'read')
+        expect(material).toBe('body')
+      if (action !== 'poll')
+        expect(displayId).toBe('display-west')
+      return {
+        state: phase,
+        displayId: 'display-west',
+        revision: '3',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: body,
+        total: body.length,
+        canPlay: true,
+        autoplay: true,
+        voiceId: action === 'poll' && phase === 'active' ? 'speech' : '',
+      }
+    })
+    const session = connect(vi.fn(), manualRead, false, receive)
+    const stage = effects.run(() => useNimiPartnerStage({
+      recall,
+      visible: () => visible.value,
+      muted: () => false,
+      mounted: () => true,
+      report,
+    }))!
+    await vi.waitFor(() => expect(stage.value?.model?.id).toBe('nimi-display-west-3'))
+    expect(stage.value?.partner?.displayName).toBe('west')
+    expect(manualRead).not.toHaveBeenCalled()
+    expect(recall).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(stage.value?.voice).toBeDefined(), { timeout: 2000 })
+    const speech = stage.value!.voice!
+    visible.value = false
+    expect(speech.signal.aborted).toBe(true)
+    expect(stage.value?.voice).toBeUndefined()
+    expect(receive).toHaveBeenCalledWith({ action: 'hidden', displayId: 'display-west' })
+    expect(report).not.toHaveBeenCalled()
+    session.abort()
+    expect(stage.value?.model).toBeUndefined()
+  })
+
   it('keeps chat available without loading restricted partner settings', async () => {
     const snapshot = vi.fn()
     connect(snapshot, vi.fn(), false)
@@ -63,8 +114,8 @@ describe('nimi partner stage', () => {
   it.each(['live2d', 'vrm'] as const)('loads the selected %s file and releases its URL on session invalidation', async (kind) => {
     const bytes = Uint8Array.of(3, 7, 11)
     const fileName = kind === 'live2d' ? 'model.zip' : 'model.vrm'
-    const readAsset = vi.fn().mockResolvedValue({ role: 'avatar', backendKind: kind, fileName: fileName.toUpperCase(), content: bytes, sha256: 'digest', mediaType: 'application/octet-stream' })
-    const scope = connect(vi.fn().mockResolvedValue({ profile: { backendKind: kind, avatarAssetRef: 'asset-west' } }), readAsset)
+    const readAsset = vi.fn().mockResolvedValue({ role: 'avatar', contentFormat: kind, fileName: fileName.toUpperCase(), content: bytes, sha256: 'digest', mediaType: 'application/octet-stream' })
+    const scope = connect(vi.fn().mockResolvedValue({ profile: { contentFormat: kind, avatarAssetRef: 'asset-west' } }), readAsset)
     const partners = useNimiPartnersStore()
     const stage = effects.run(useNimiPartnerStage)!
     await vi.waitFor(() => expect(partners.state?.references).toHaveLength(2))
@@ -83,7 +134,7 @@ describe('nimi partner stage', () => {
     const pending = Promise.withResolvers<object>()
     const readAsset = vi.fn(() => pending.promise)
     connect(vi.fn(async ({ agentHandle }) => ({
-      profile: agentHandle === 'handle-west' ? { backendKind: 'vrm', avatarAssetRef: 'west' } : null,
+      profile: agentHandle === 'handle-west' ? { contentFormat: 'vrm', avatarAssetRef: 'west' } : null,
     })), readAsset)
     const partners = useNimiPartnersStore()
     const stage = effects.run(useNimiPartnerStage)!
@@ -91,7 +142,7 @@ describe('nimi partner stage', () => {
     partners.binding = 'binding-west'
     await vi.waitFor(() => expect(readAsset).toHaveBeenCalledOnce())
     partners.binding = 'binding-east'
-    pending.resolve({ role: 'avatar', backendKind: 'vrm', content: Uint8Array.of(1) })
+    pending.resolve({ role: 'avatar', contentFormat: 'vrm', content: Uint8Array.of(1) })
     await vi.waitFor(() => expect(stage.value?.loading).toBe(false))
     expect(stage.value?.partner?.displayName).toBe('east')
     expect(stage.value?.model).toBeUndefined()

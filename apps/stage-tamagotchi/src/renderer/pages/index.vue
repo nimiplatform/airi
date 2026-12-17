@@ -25,6 +25,7 @@ import { useVoiceListening } from '@proj-airi/stage-ui/composables/voice-input-m
 import { FULLSCREEN_WORKSPACE_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
+import { useSpeechOutputControlStore } from '@proj-airi/stage-ui/stores/speech-output-control'
 import { useVoiceStore } from '@proj-airi/stage-ui/stores/voice'
 import { refDebounced, until } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
@@ -41,7 +42,7 @@ import ControlsIsland from '../components/stage-islands/controls-island/index.vu
 import ResourceStatusIsland from '../components/stage-islands/resource-status-island/index.vue'
 import WindowResizeBorder from '../components/window-resize-border.vue'
 
-import { defaultFullscreenSurface, electronAppIsWayland, electronFullscreenExit, electronFullscreenSetMode, electronMainPageMounted, electronMainWindowEnterFullscreen, electronMainWindowGetFullscreenState, electronMainWindowSetFullscreenBounds, electronOpenInlay, electronOpenSettings } from '../../shared/eventa'
+import { defaultFullscreenSurface, electronAppIsWayland, electronFullscreenExit, electronFullscreenSetMode, electronMainPageMounted, electronMainWindowEnterFullscreen, electronMainWindowGetFullscreenState, electronMainWindowRecall, electronMainWindowSetFullscreenBounds, electronOpenInlay, electronOpenSettings } from '../../shared/eventa'
 import { fullscreenHostPages, fullscreenSurfaceOf } from '../components/fullscreen/surfaces'
 import { useModelSettingsRuntimeOwner } from '../composables/model-settings-runtime-owner'
 import { useChatMagnet } from '../composables/use-chat-magnet'
@@ -65,9 +66,18 @@ const widgetStageRef = ref<InstanceType<typeof WidgetStage>>()
 // paints, so it can read the desktop showing through behind the character.
 useScreenAmbientLight({ stageCanvas: () => widgetStageRef.value?.canvasElement() })
 const stageCanvas = toRef(() => widgetStageRef.value?.canvasElement())
-const partnerStage = useNimiPartnerStage()
 const componentStateStage = ref<'pending' | 'loading' | 'mounted'>('pending')
 const stageMounted = computed(() => componentStateStage.value === 'mounted')
+const { stagePaused, windowLifecycle } = storeToRefs(useStageWindowLifecycleStore())
+const speechOutput = useSpeechOutputControlStore()
+const recallStage = useElectronEventaInvoke(electronMainWindowRecall)
+const partnerStage = useNimiPartnerStage({
+  recall: async () => { await recallStage() },
+  visible: () => windowLifecycle.value.visible && !stagePaused.value,
+  mounted: () => stageMounted.value,
+  muted: () => speechOutput.speechMuted || !speechOutput.speechVolume,
+  report: message => toast.error(message),
+})
 // A stage that fails to render never reaches `mounted`, so the loading overlay would
 // keep covering the error surface. The error event ends the wait instead.
 const stageError = shallowRef<Error>()
@@ -124,7 +134,6 @@ function handleStageReset() {
 }
 const modelStore = useModelStore()
 const { sceneMutationLocked, scenePhase } = storeToRefs(modelStore)
-const { stagePaused } = storeToRefs(useStageWindowLifecycleStore())
 const { fadeOnHoverEnabled } = storeToRefs(useControlsIslandStore())
 const modelSettingsRuntimeOwnerInstanceId = `tamagotchi-main-stage:${Math.random().toString(36).slice(2, 10)}`
 const shouldUseThreeTransparencyHitTest = computed(() => shouldSampleStageTransparency({

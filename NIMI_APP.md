@@ -10,6 +10,8 @@ Open the character selector to change the character or import your own model. Us
 
 ## Nimi partners
 
+From Home, choose AIRI for a partner with a VRM body. Review the files before confirming. AIRI can play a paired linear VRMA when the partner listens. Hiding the stage stops automatic speech.
+
 Choose a Nimi partner in the character rail to open their conversation from Home. AIRI uses their current Live2D or VRM appearance. When a model is missing or cannot be loaded, the partner remains available for text chat. Choose Iru or another AIRI character to return to that character's own chat. Use the refresh button in the character rail to check for new partners.
 
 ## Your data

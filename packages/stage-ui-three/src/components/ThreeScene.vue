@@ -95,6 +95,8 @@ const props = withDefaults(defineProps<{
   enableOrbitControls?: boolean
   showAxes?: boolean
   idleAnimation?: string
+  listeningAnimation?: string
+  listeningEvent?: string
   paused?: boolean
 }>(), {
   presence: () => presenceBubbleIdle,
@@ -1094,6 +1096,8 @@ defineExpose({
         :model-id="requestedModelIdentity?.modelId ?? props.modelId"
         :model-src="requestedModelIdentity?.modelSrc"
         :idle-animation="props.idleAnimation"
+        :listening-animation="props.listeningAnimation"
+        :listening-event="props.listeningEvent"
         :paused="props.paused"
         :env-select="envSelect"
         :sky-box-intensity="skyBoxIntensity"

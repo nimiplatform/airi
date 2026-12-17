@@ -8,6 +8,7 @@
 
 import type { VRM } from '@pixiv/three-vrm'
 import type {
+  AnimationAction,
   Group,
   Material,
   Object3D,
@@ -36,6 +37,7 @@ import { until } from '@vueuse/core'
 import {
   AnimationMixer,
   Box3,
+  LoopOnce,
   MathUtils,
   Mesh,
   MeshPhysicalMaterial,
@@ -123,6 +125,8 @@ const props = withDefaults(defineProps<{
   modelId: string
   modelSrc?: string
   idleAnimation: string
+  listeningAnimation?: string
+  listeningEvent?: string
   // loadAnimations?: string[]
   paused?: boolean
 
@@ -209,6 +213,43 @@ type UpdatableMaterial = Material & {
 }
 
 // Expressions
+// A cue owns the torso, gaze and blink until the clip returns to rest.
+// Apply this mixer after idle animation on the same frame clock.
+let listening: AnimationAction | undefined
+watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) => {
+  if (!model || !url)
+    return
+  const mixer = new AnimationMixer(model.scene)
+  let retired = false
+  cleanup(() => {
+    retired = true
+    listening = undefined
+    mixer.stopAllAction()
+    mixer.uncacheRoot(model.scene)
+  })
+  try {
+    const animation = await loadVRMAnimation(url, { authored: true })
+    if (retired)
+      return
+    const clip = await clipFromVRMAnimation(model, animation)
+    if (retired)
+      return
+    if (!clip || !clip.tracks.length || !clip.validate())
+      throw new Error('Cannot play this partner motion.')
+    listening = mixer.clipAction(clip).setLoop(LoopOnce, 1)
+  }
+  catch (cause) {
+    if (!retired)
+      emit('error', cause instanceof Error ? cause : new Error(String(cause)))
+  }
+}, { flush: 'sync' })
+watch(() => props.listeningEvent, (sequence) => {
+  if (sequence && !props.paused)
+    listening?.reset().play()
+  else
+    listening?.stop()
+})
+
 const blink = useBlink()
 const idleEyeSaccades = useIdleEyeSaccades()
 // shallowRef: the composable object must stay non-reactive, otherwise Vue
@@ -465,6 +506,7 @@ function bindManagedVrmInstanceRenderLoop() {
 
     const animationMixerMs = measureFrameStep(tracingEnabled, () => {
       vrmAnimationMixer.value?.update(delta)
+      listening?.getMixer().update(delta)
     })
     const activeVrm = vrm.value
     const activeVrmGroup = vrmGroup.value
@@ -495,7 +537,8 @@ function bindManagedVrmInstanceRenderLoop() {
       // The blink controller always advances so an emote starting mid-blink
       // cannot leave the eyelid stuck; during an emote it only holds the
       // blink morph at 0 instead of driving the sine curve.
-      blink.update(activeVrm, delta, { suppress: isEmoteActive })
+      if (!listening?.isRunning())
+        blink.update(activeVrm, delta, { suppress: isEmoteActive })
     })
     const lipSyncMs = measureFrameStep(tracingEnabled, () => {
       vrmLipSync.update(activeVrm, delta)
@@ -1047,7 +1090,8 @@ onMounted(async () => {
     updateIblProbe(mode)
   }, { immediate: true })
   watch(focusPos, (newPos) => {
-    idleEyeSaccades.instantUpdate(vrm.value, newPos)
+    if (!listening?.isRunning())
+      idleEyeSaccades.instantUpdate(vrm.value, newPos)
   }, { immediate: true })
 })
 
@@ -1119,7 +1163,8 @@ defineExpose({
   },
   scene: computed(() => vrm.value?.scene),
   lookAtUpdate(target: Vec3) {
-    idleEyeSaccades.instantUpdate(vrm.value, target)
+    if (!listening?.isRunning())
+      idleEyeSaccades.instantUpdate(vrm.value, target)
   },
 })
 </script>

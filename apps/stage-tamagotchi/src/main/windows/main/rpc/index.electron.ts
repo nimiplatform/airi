@@ -25,6 +25,7 @@ import {
   electronControlsMenuOpen,
   electronGetChatButtonState,
   electronMainPageMounted,
+  electronMainWindowRecall,
   electronMainWindowRefreshUnread,
   electronOpenChat,
   electronOpenEditor,
@@ -76,6 +77,13 @@ export async function setupMainWindowElectronInvokes(params: {
   params.globalShortcut.registerWindow({ context, window: params.window })
   createWidgetsService({ context, widgetsManager: params.widgetsManager, window: params.window })
   createAutoUpdaterService({ context, window: params.window, service: params.autoUpdater })
+  defineInvokeHandler(context, electronMainWindowRecall, (_, options) => {
+    if (params.window.webContents.id !== options?.raw.ipcMainEvent.sender.id)
+      return
+    if (params.window.isMinimized())
+      params.window.restore()
+    params.window.showInactive()
+  })
   defineInvokeHandler(context, electronMainPageMounted, () => params.autoUpdater.markMainPageMounted())
   createGodotStageService({ context, manager: params.godotStageManager, window: params.window })
   createOnboardingService({ context, onboardingWindowManager: params.onboardingWindowManager, mainWindow: params.window })

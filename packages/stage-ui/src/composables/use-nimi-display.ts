@@ -1,0 +1,294 @@
+import type { NimiAppScope } from '@nimiplatform/app-shell'
+
+import { errorMessageFrom } from '@moeru/std'
+import { storeToRefs } from 'pinia'
+import { shallowRef, watch } from 'vue'
+
+import { useNimiPartnersStore } from '../stores/nimi-partners'
+
+type Receiver = NimiAppScope['client']['embodiment']
+type Delivery = Awaited<ReturnType<Receiver['receive']>>
+
+/** Only the desktop stage owns the display. Secondary chat windows follow its partner binding. */
+export interface DesktopStage {
+  recall: () => Promise<void>
+  visible: () => boolean
+  mounted: () => boolean
+  muted: () => boolean
+  report: (message: string) => void
+}
+
+/** Each buffer belongs to one grant and one work revision. Stop on a replaced grant, even when the body bytes match. */
+async function readDisplayMaterial(client: Receiver, display: Delivery, part: 'body' | 'motion' | 'voice', signal: AbortSignal) {
+  let data: Uint8Array<ArrayBuffer> | undefined
+  let offset = 0
+  for (;;) {
+    signal.throwIfAborted()
+    const response = await client.receive({
+      action: 'read',
+      displayId: display.displayId,
+      material: part,
+      offset,
+      ...(part === 'voice' ? { voiceId: display.voiceId } : undefined),
+    })
+    signal.throwIfAborted()
+    if (response.displayId !== display.displayId || response.revision !== display.revision || response.state !== display.state
+      || (part === 'voice' && response.voiceId !== display.voiceId)
+      || !response.data.length || (data && data.length !== response.total)) {
+      throw new Error('The partner material changed during delivery.')
+    }
+    data ??= new Uint8Array(response.total)
+    data.set(response.data, offset)
+    offset += response.data.length
+    if (offset === data.length)
+      return data
+  }
+}
+
+interface DisplayModel {
+  renderer: 'vrm'
+  url: string
+  id: string
+  file: File
+  animation?: string
+}
+
+function dispose(model: DisplayModel | undefined) {
+  if (!model)
+    return
+  URL.revokeObjectURL(model.url)
+  if (model.animation)
+    URL.revokeObjectURL(model.animation)
+}
+
+function canPlay(display: Delivery) {
+  return display.state === 'active' && display.canPlay && display.autoplay && !display.quiet && !!display.voiceId
+}
+
+/**
+ * Home asks for preparation before it replaces a visible partner. Only activation
+ * changes the selection. Revocation stops reads and playback before the release.
+ */
+export function useNimiDisplay(desktop: DesktopStage) {
+  const partners = useNimiPartnersStore()
+  const { scope, binding, state } = storeToRefs(partners)
+  const model = shallowRef<DisplayModel>()
+  const listening = shallowRef('')
+  const voice = shallowRef<{ report: (error: unknown) => void, signal: AbortSignal, read: () => Promise<Uint8Array<ArrayBuffer>>, current: () => Promise<boolean> }>()
+
+  watch(scope, (session, _, cleanup) => {
+    if (!session || session.signal.aborted)
+      return
+    const receiver = session.client.embodiment
+    const conversation = session.client.conversation
+    const lifetime = new AbortController()
+    const { signal } = lifetime
+    let active: Delivery | undefined
+    let mountedBinding = ''
+    let audio: AbortController | undefined
+    let appearance: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout>
+    let visibility = ''
+    const consumed = new Set<string>()
+
+    let lastIssue = ''
+    function report(cause: unknown) {
+      const message = errorMessageFrom(cause) ?? String(cause)
+      if (!signal.aborted && message !== lastIssue) {
+        lastIssue = message
+        desktop.report(message)
+      }
+    }
+
+    function silence() {
+      audio?.abort()
+      voice.value = undefined
+    }
+
+    function clear() {
+      silence()
+      appearance?.abort()
+      active = undefined
+      listening.value = ''
+      visibility = ''
+      consumed.clear()
+      dispose(model.value)
+      model.value = undefined
+    }
+
+    async function release() {
+      const displayId = active?.displayId
+      if (binding.value === mountedBinding)
+        binding.value = ''
+      clear()
+      mountedBinding = ''
+      if (displayId && !session?.signal.aborted)
+        await receiver.receive({ action: 'release', displayId })
+    }
+
+    async function observe(display: Delivery) {
+      const controller = new AbortController()
+      appearance = controller
+      const { agentHandle, conversationAnchorId } = display
+      const snapshot = await receiver.snapshot({ agentHandle, conversationAnchorId })
+      if (controller.signal.aborted)
+        return
+      let sequence = BigInt(snapshot.sequence)
+      const events = await receiver.subscribe({ agentHandle, conversationAnchorId, afterSequence: snapshot.sequence })
+      if (controller.signal.aborted)
+        return events.cancel()
+      controller.signal.addEventListener('abort', () => void events.cancel().catch(report), { once: true })
+      for await (const event of events) {
+        if (controller.signal.aborted)
+          return
+        if (BigInt(event.sequence) <= sequence)
+          continue
+        sequence = BigInt(event.sequence)
+        if (event.kind === 'activity' && event.payload.name === 'listening' && desktop.visible() && desktop.mounted())
+          listening.value = event.sequence
+      }
+    }
+
+    async function prepare(request: Delivery) {
+      const { displayId } = request
+      let committed = request.state === 'active'
+      try {
+        if (request.format !== 'vrm')
+          throw new Error('AIRI needs a VRM partner body.')
+        if (!state.value?.references.some(item => item.agentHandle === request.agentHandle))
+          await partners.refresh()
+        const target = state.value?.references.find(item => item.agentHandle === request.agentHandle)
+        if (!target)
+          throw new Error('The requested partner is unavailable.')
+        const body = await readDisplayMaterial(receiver, request, 'body', signal)
+        const motion = request.hasMotion ? await readDisplayMaterial(receiver, request, 'motion', signal) : undefined
+        const opened = await conversation.open({ agentHandle: target.agentHandle })
+        signal.throwIfAborted()
+        if (opened.conversationAnchorId !== request.conversationAnchorId)
+          throw new Error('The partner conversation changed.')
+        const next = committed ? request : await receiver.receive({ action: 'activate', displayId })
+        signal.throwIfAborted()
+        if (next.state !== 'active' || next.displayId !== displayId || next.revision !== request.revision)
+          throw new Error('The display request expired.')
+        committed = true
+        const old = active
+        if (old && mountedBinding !== target.agentBinding)
+          binding.value = ''
+        clear()
+        const file = new File([body], 'model.vrm', { type: 'model/gltf-binary' })
+        active = next
+        mountedBinding = target.agentBinding
+        if (next.voiceId)
+          consumed.add(next.voiceId)
+        model.value = {
+          renderer: 'vrm',
+          id: `nimi-${displayId}-${next.revision}`,
+          file,
+          url: URL.createObjectURL(file),
+          animation: motion ? URL.createObjectURL(new Blob([motion], { type: 'model/gltf-binary' })) : undefined,
+        }
+        binding.value = mountedBinding
+        if (old && old.displayId !== displayId)
+          await receiver.receive({ action: 'release', displayId: old.displayId })
+        signal.throwIfAborted()
+        await desktop.recall()
+        if (motion && !signal.aborted)
+          void observe(next).catch(report)
+      }
+      catch (cause) {
+        if (signal.aborted)
+          return
+        if (committed)
+          await release()
+        else
+          await receiver.receive({ action: 'reject', displayId })
+        report(cause)
+      }
+    }
+
+    function audible() {
+      return desktop.visible() && desktop.mounted() && !desktop.muted() && binding.value === mountedBinding
+    }
+    function playback(display: Delivery) {
+      if (!audible() || !canPlay(display) || active?.voiceId !== display.voiceId)
+        silence()
+      active = display
+      const { voiceId, displayId, voiceTurnRef } = display
+      if (!voiceId || consumed.has(voiceId))
+        return
+      consumed.add(voiceId)
+      if (!audible() || !canPlay(display))
+        return
+      const controller = new AbortController()
+      audio = controller
+      voice.value = {
+        report,
+        signal: controller.signal,
+        read: () => readDisplayMaterial(receiver, display, 'voice', controller.signal),
+        current: async () => {
+          const current = await receiver.receive({ action: 'poll', displayId })
+          return audible() && canPlay(current) && !controller.signal.aborted && current.displayId === displayId
+            && current.voiceTurnRef === voiceTurnRef && current.voiceId === voiceId
+        },
+      }
+    }
+
+    async function updateVisibility() {
+      if (!active)
+        return
+      let action: 'visible' | 'hidden' | 'muted' = 'hidden'
+      if (desktop.visible() && desktop.mounted())
+        action = desktop.muted() ? 'muted' : 'visible'
+      if (action === 'hidden')
+        listening.value = ''
+      if (action !== 'visible')
+        silence()
+      if (visibility === action)
+        return
+      visibility = action
+      await receiver.receive({ action, displayId: active.displayId })
+    }
+
+    async function poll() {
+      if (signal.aborted)
+        return
+      try {
+        const response = await receiver.receive({ action: 'poll', displayId: active?.displayId })
+        signal.throwIfAborted()
+        if (response.state === 'prepare' || (response.state === 'active' && !active))
+          await prepare(response)
+        else if (active && (response.state !== 'active' || response.displayId !== active.displayId || binding.value !== mountedBinding))
+          await release()
+        else if (active)
+          playback(response)
+        await updateVisibility()
+        lastIssue = ''
+      }
+      catch (cause) {
+        if (signal.aborted)
+          return
+        report(cause)
+        await release().catch(report)
+      }
+      finally {
+        if (!signal.aborted)
+          timer = setTimeout(poll, 500)
+      }
+    }
+    const stopWatching = watch([desktop.visible, desktop.mounted, desktop.muted], () => void updateVisibility().catch(report), { flush: 'sync' })
+    function stop() {
+      stopWatching()
+      lifetime.abort()
+      clearTimeout(timer)
+      clear()
+    }
+    session.signal.addEventListener('abort', stop, { once: true })
+    cleanup(() => {
+      session.signal.removeEventListener('abort', stop)
+      stop()
+    })
+    void poll()
+  }, { immediate: true, flush: 'sync' })
+
+  return { model, listening, voice }
+}
