@@ -483,6 +483,8 @@ nimi:
   partnerNeedsModel: 这位伙伴还没有可用的文本模型。
   managePartner: 管理这位伙伴
   partnerMedia: 媒体消息
+  partnerReplyStopped: 回复已中断。
+  partnerReplyIncomplete: 回复未完成。
   appearanceLoading: 正在加载伙伴形象…
   appearanceFailed: 形象加载失败，仍可与伙伴聊天。
   noAppearance: 这位伙伴还没有设置舞台形象。

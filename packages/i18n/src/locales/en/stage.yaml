@@ -488,6 +488,8 @@ nimi:
   partnerNeedsModel: This partner needs a text model.
   managePartner: Manage this partner
   partnerMedia: Media message
+  partnerReplyStopped: Reply stopped.
+  partnerReplyIncomplete: Reply incomplete.
   appearanceLoading: Loading appearance…
   appearanceFailed: The appearance could not be loaded. Chat is available.
   noAppearance: No stage model selected for this partner.

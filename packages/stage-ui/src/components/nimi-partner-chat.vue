@@ -38,10 +38,29 @@ function enter(event: KeyboardEvent) {
     <header v-if="!hideHeading" class="shrink-0 font-semibold">
       {{ selected?.displayName || t('stage.nimi.partners') }}
     </header>
-    <div ref="transcript" role="log" class="min-h-0 flex flex-1 flex-col gap-3 overflow-y-auto">
-      <p v-for="message in state?.messages" :key="message.id" :class="['max-w-[90%] whitespace-pre-wrap break-words rounded-xl px-3 py-2', message.role === 'user' ? 'self-end bg-primary-200/60 dark:bg-primary-900/60' : 'self-start bg-neutral-200/70 dark:bg-neutral-800']">
-        {{ message.text || (message.kind === 'image' ? t('stage.nimi.partnerMedia') : '…') }}
-      </p>
+    <div ref="transcript" role="log" :class="['min-h-0 flex-1 overflow-y-auto', 'flex flex-col gap-3']">
+      <div
+        v-for="message in state?.messages" :key="message.id"
+        :class="['max-w-[90%] shrink-0', message.role === 'user' ? 'self-end' : 'self-start']"
+      >
+        <p
+          v-if="message.text.trim() || message.kind === 'image' || message.status === 'streaming' || message.status === 'pending'"
+          :class="[
+            'w-fit max-w-full whitespace-pre-wrap break-words',
+            'rounded-xl px-3 py-2',
+            message.role === 'user' ? 'bg-primary-200/60 dark:bg-primary-900/60' : 'bg-neutral-200/70 dark:bg-neutral-800',
+          ]"
+        >
+          {{ message.text || (message.kind === 'image' ? t('stage.nimi.partnerMedia') : '…') }}
+        </p>
+        <p
+          v-if="message.role === 'assistant' && message.kind === 'text' && (message.status === 'canceled' || message.status === 'error')"
+          role="status"
+          :class="['mt-1 px-1 text-xs', 'text-neutral-600 dark:text-neutral-300']"
+        >
+          {{ message.status === 'canceled' ? t('stage.nimi.partnerReplyStopped') : t('stage.nimi.partnerReplyIncomplete') }}
+        </p>
+      </div>
     </div>
     <p v-if="failure" role="alert" class="text-sm">
       {{ failure }}

@@ -7,7 +7,7 @@ import { bindNimiShell } from '../libs/nimi-session'
 import { useNimiPartnerChatStore } from './nimi-partner-chat'
 import { useNimiPartnersStore } from './nimi-partners'
 
-it('keeps one draft and one pending send across chat views and releases the transcript on disconnect', async () => {
+it('keeps reply prefixes, one draft and one pending send across chat views and releases the transcript on disconnect', async () => {
   const pinia = setActivePinia(createPinia())
   const lifetime = new AbortController()
   const cancel = Promise.withResolvers<void>()
@@ -29,13 +29,21 @@ it('keeps one draft and one pending send across chat views and releases the tran
         }),
         snapshot: async () => ({
           conversationAnchorId: 'west-conversation',
-          throughSequence: '2',
-          turns: [],
+          throughSequence: '12',
+          turns: [
+            { turnId: 'turn', origin: 'user', status: 'completed', terminalReason: 'stop' },
+            { turnId: 'stopped', origin: 'user', status: 'interrupted', terminalReason: 'user_cancel' },
+            { turnId: 'failed', origin: 'user', status: 'failed', reasonCode: 'AI_STREAM_BROKEN' },
+          ],
           actions: [],
           voices: [],
           truncatedBefore: false,
           state: { textTurnId: null, freeContactEnabled: false, maxFollowUpTurns: 8, pendingFollowUp: null },
-          messages: [{ messageId: 'note', turnId: 'turn', role: 'assistant', partial: false, parts: [{ kind: 'text', text: 'West pier at dusk' }] }],
+          messages: [
+            { messageId: 'note', turnId: 'turn', role: 'assistant', partial: false, parts: [{ kind: 'text', text: 'West pier at dusk' }] },
+            { messageId: 'prefix', turnId: 'stopped', role: 'assistant', partial: true, parts: [{ kind: 'text', text: 'The tide was' }] },
+            { messageId: 'fragment', turnId: 'failed', role: 'assistant', partial: true, parts: [{ kind: 'text', text: 'The tide was' }] },
+          ],
         }),
         send,
       },
@@ -56,6 +64,11 @@ it('keeps one draft and one pending send across chat views and releases the tran
     partners.binding = 'partner-west'
     const chat = useNimiPartnerChatStore()
     await vi.waitFor(() => expect(partners.state?.messages[0]?.text).toBe('West pier at dusk'))
+    expect(partners.state?.messages).toMatchObject([
+      { role: 'assistant', kind: 'text', text: 'West pier at dusk', status: 'complete' },
+      { role: 'assistant', kind: 'text', text: 'The tide was', status: 'canceled' },
+      { role: 'assistant', kind: 'text', text: 'The tide was', status: 'error' },
+    ])
     chat.draft = 'Which pier?'
     partners.manageSelected()
     expect(openCenter).toHaveBeenCalledExactlyOnceWith({ section: 'agents', agentHandle: 'current-west' })
