@@ -33,7 +33,14 @@ function createContext(runtime?: SyncedPiniaRuntime) {
 describe('persisted and replicated card defaults', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ voices: [], recommended: {}, data: [] }))))
+    const browserFetch = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+      if (url.href.startsWith('data:application/wasm') || (url.origin === location.origin && url.pathname.endsWith('.wasm')))
+        return browserFetch(input, init)
+
+      return Response.json({ voices: [], recommended: {}, data: [] })
+    }))
   })
 
   afterEach(() => {
@@ -44,6 +51,14 @@ describe('persisted and replicated card defaults', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     localStorage.clear()
+  })
+
+  // ROOT CAUSE:
+  // The preset model can load wlipsync while these tests run. The catalog
+  // stub returned JSON for its WASM module. Let the browser load that module.
+  it('lets the browser compile inline WASM while card services return JSON', async () => {
+    const request = new Request('data:application/wasm;base64,AGFzbQEAAAA=')
+    await expect(WebAssembly.compileStreaming(fetch(request))).resolves.toBeInstanceOf(WebAssembly.Module)
   })
 
   // https://github.com/moeru-ai/airi/pull/2332
