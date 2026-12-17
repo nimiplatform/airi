@@ -1,5 +1,12 @@
 # AIRI for Nimi
 
+## 0.15.15
+
+### Desktop partners
+
+- If AIRI loses confirmation when you switch partners, it checks which partner Nimi approved before showing the new one.
+- If Nimi cannot confirm that the previous window stopped playing audio, the new partner stays on screen. Automatic speech waits for confirmation.
+
 ## 0.15.14
 
 ### Desktop partners

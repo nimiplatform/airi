@@ -48,6 +48,155 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it.each(['temporary', 'denied', 'unrelated receipt'])('keeps the new partner when the old stop acknowledgement fails (%s)', async (failure) => {
+    let requested = 'west'
+    let current = ''
+    const released: string[] = []
+    const receive = vi.fn(async ({ action, displayId }) => {
+      if (action === 'release') {
+        released.push(displayId)
+        if (released.length === 1) {
+          if (failure === 'unrelated receipt')
+            return { state: 'released', displayId: 'other' }
+          throw Object.assign(new Error('The stop is unconfirmed.'), {
+            retryable: true,
+            reasonCode: failure === 'denied' ? 'LOCAL_APP_ACCESS_DENIED' : 'RUNTIME_UNAVAILABLE',
+          })
+        }
+        return { state: 'released', displayId }
+      }
+      if (action === 'activate')
+        current = displayId
+      if (action === 'poll' && current === requested && !displayId)
+        return { state: 'idle' }
+      return {
+        state: requested === current ? 'active' : 'prepare',
+        displayId: requested,
+        revision: '7',
+        agentHandle: `handle-${requested}`,
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    const recall = vi.fn(async () => {})
+    const stage = effects.run(() => useNimiPartnerStage({
+      recall,
+      visible: () => true,
+      mounted: () => true,
+      muted: () => false,
+      report,
+    }))!
+    await vi.waitFor(() => expect(stage.value?.partner?.displayName).toBe('west'))
+    requested = 'east'
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledWith({ action: 'poll', displayId: 'east' }), { timeout: 2200 })
+    expect(stage.value?.model?.id).toBe('nimi-east-7')
+    expect(stage.value?.partner?.displayName).toBe('east')
+    expect(recall).toHaveBeenCalledTimes(2)
+    expect(released).toEqual(failure === 'temporary' ? ['west', 'west'] : ['west'])
+    if (failure !== 'temporary')
+      expect(report).toHaveBeenCalledOnce()
+    session.abort()
+  })
+
+  it.each(['retryable', 'unknown outcome'])('recovers an accepted activation by polling the same display once (%s)', async (kind) => {
+    let accepted = false
+    const receive = vi.fn(async ({ action, displayId }) => {
+      if (action === 'activate') {
+        accepted = true
+        throw Object.assign(new Error('Lost activation reply'), kind === 'retryable'
+          ? { retryable: true }
+          : { retryable: false, interruption: { cause: 'runtime-restart', resubmitDisposition: 'outcome-uncertain' } })
+      }
+      if (action === 'poll' && accepted && displayId !== 'original')
+        return { state: 'idle' }
+      return {
+        state: accepted ? 'active' : 'prepare',
+        displayId: 'original',
+        revision: '9',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    const stage = effects.run(() => useNimiPartnerStage({
+      recall: vi.fn(async () => {}),
+      visible: () => true,
+      mounted: () => true,
+      muted: () => false,
+      report,
+    }))!
+    await vi.waitFor(() => expect(stage.value?.model?.id).toBe('nimi-original-9'))
+    expect(receive).toHaveBeenCalledWith({ action: 'poll', displayId: 'original' })
+    expect(receive.mock.calls.filter(([request]) => request.action === 'activate')).toHaveLength(1)
+    expect(receive).not.toHaveBeenCalledWith({ action: 'reject', displayId: 'original' })
+    expect(report).not.toHaveBeenCalled()
+    session.abort()
+  })
+
+  it.each(['still preparing', 'other display', 'different work', 'session closed'])('does not adopt an unconfirmed activation (%s)', async (outcome) => {
+    let attempted = false
+    const checking = Promise.withResolvers<void>()
+    const checked = Promise.withResolvers<void>()
+    const receive = vi.fn(async ({ action, displayId }) => {
+      if (action === 'activate') {
+        attempted = true
+        throw Object.assign(new Error('Lost activation reply'), { retryable: true })
+      }
+      if (action === 'release' || action === 'reject')
+        return { state: 'released', displayId }
+      const verifying = attempted && action === 'poll' && displayId === 'original'
+      if (verifying) {
+        checking.resolve()
+        await checked.promise
+      }
+      return {
+        state: verifying && outcome !== 'still preparing' && outcome !== 'other display' ? 'active' : 'prepare',
+        displayId: verifying && outcome === 'other display' ? 'unrelated' : 'original',
+        revision: verifying && outcome === 'different work' ? '10' : '9',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const recall = vi.fn(async () => {})
+    const report = vi.fn()
+    const stage = effects.run(() => useNimiPartnerStage({
+      recall,
+      visible: () => true,
+      mounted: () => true,
+      muted: () => false,
+      report,
+    }))!
+    await checking.promise
+    if (outcome === 'session closed')
+      session.abort()
+    checked.resolve()
+    if (outcome === 'session closed') {
+      await vi.waitFor(() => expect(stage.value?.model).toBeUndefined())
+      expect(receive).not.toHaveBeenCalledWith({ action: 'release', displayId: 'original' })
+      expect(report).not.toHaveBeenCalled()
+    }
+    else {
+      await vi.waitFor(() => expect(report).toHaveBeenCalledOnce())
+      expect(receive).toHaveBeenCalledWith({ action: outcome === 'still preparing' ? 'reject' : 'release', displayId: 'original' })
+    }
+    expect(receive.mock.calls.some(([request]) => request.displayId === 'unrelated')).toBe(false)
+    expect(stage.value?.model).toBeUndefined()
+    expect(recall).not.toHaveBeenCalled()
+    session.abort()
+  })
+
   it.each(['visible', 'muted'])('reports the latest %s state after a slow hidden acknowledgement', async (state) => {
     const mounted = ref(false)
     const muted = ref(false)

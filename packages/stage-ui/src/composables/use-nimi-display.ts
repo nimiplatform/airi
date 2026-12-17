@@ -2,6 +2,8 @@ import type { NimiAppScope } from '@nimiplatform/app-shell'
 import type { LayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 
 import { errorMessageFrom } from '@moeru/std'
+import { extractNimiErrorFields } from '@nimiplatform/kit/core/sdk-contract'
+import { isLocalAppConversationAccessDenied } from '@nimiplatform/kit/features/chat/headless'
 import { prepareLayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 import { storeToRefs } from 'pinia'
 import { shallowRef, watch } from 'vue'
@@ -71,6 +73,16 @@ function canPlay(display: Delivery) {
   return display.state === 'active' && display.canPlay && display.autoplay && !display.quiet && !!display.voiceId
 }
 
+function failureDetails(error: unknown) {
+  const detail = extractNimiErrorFields(error)
+  const reasonCode = (detail.reasonCode || detail.code || '').toUpperCase().replaceAll('-', '_')
+  return {
+    denied: isLocalAppConversationAccessDenied({ reasonCode }),
+    retryable: detail.retryable === true,
+    uncertain: detail.interruption?.resubmitDisposition === 'outcome-uncertain',
+  }
+}
+
 /**
  * Home asks for preparation before it replaces a visible partner. Only activation
  * changes the selection. Revocation stops reads and playback before the release.
@@ -97,6 +109,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
     let visibility: Visibility | undefined
     let pendingVisibility: Promise<void> | undefined
     const consumed = new Set<string>()
+    const pendingStops = new Map<string, number>()
 
     let lastIssue = ''
     function report(cause: unknown) {
@@ -124,14 +137,34 @@ export function useNimiDisplay(desktop: DesktopStage) {
       model.value = next
     }
 
-    async function release() {
+    // Local playback has ended. Only the old grant can acknowledge that stop.
+    // Losing its receipt must leave a replacement window available.
+    async function confirmStop(displayId: string, attempts = 0) {
+      if (signal.aborted)
+        return
+      try {
+        const receipt = await receiver.receive({ action: 'release', displayId })
+        if (receipt.state === 'released' && receipt.displayId === displayId)
+          return
+      }
+      catch (error) {
+        const failure = failureDetails(error)
+        if (!signal.aborted && attempts < 3 && failure.retryable && !failure.denied) {
+          pendingStops.set(displayId, attempts + 1)
+          return
+        }
+      }
+      report(new Error('Nimi could not confirm that AIRI stopped playback. Automatic speech may stay paused.'))
+    }
+
+    function release() {
       const displayId = active?.displayId
       if (binding.value === mountedBinding)
         binding.value = ''
       replaceModel()
       mountedBinding = ''
-      if (displayId && !session?.signal.aborted)
-        await receiver.receive({ action: 'release', displayId })
+      if (displayId)
+        void confirmStop(displayId)
     }
 
     async function observe(display: Delivery) {
@@ -159,7 +192,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
 
     async function prepare(request: Delivery) {
       const { displayId } = request
-      let committed = request.state === 'active'
+      let cleanup: 'reject' | 'release' | 'mounted' = request.state === 'active' ? 'release' : 'reject'
       let layers: LayeredGltf | undefined
       try {
         const format = request.format
@@ -182,11 +215,31 @@ export function useNimiDisplay(desktop: DesktopStage) {
         signal.throwIfAborted()
         if (opened.conversationAnchorId !== request.conversationAnchorId)
           throw new Error('The partner conversation changed.')
-        const next = committed ? request : await receiver.receive({ action: 'activate', displayId })
+        let next = request
+        if (request.state === 'prepare') {
+          try {
+            next = await receiver.receive({ action: 'activate', displayId })
+          }
+          catch (error) {
+            signal.throwIfAborted()
+            const failure = failureDetails(error)
+            if (failure.denied || (!failure.uncertain && !failure.retryable))
+              throw error
+            // A poll can return a newer pending request. Only this grant may
+            // resume, and an uncertain activation must never be submitted twice.
+            silence()
+            cleanup = 'release'
+            next = await receiver.receive({ action: 'poll', displayId })
+            if (next.state === 'prepare' && next.displayId === displayId)
+              cleanup = 'reject'
+          }
+        }
         signal.throwIfAborted()
-        if (next.state !== 'active' || next.displayId !== displayId || next.revision !== request.revision || next.format !== format || next.agentHandle !== request.agentHandle || next.conversationAnchorId !== request.conversationAnchorId)
+        if (next.state !== 'active' || next.displayId !== displayId)
           throw new Error('The display request expired.')
-        committed = true
+        cleanup = 'release'
+        if (next.revision !== request.revision || next.format !== format || next.hasMotion !== request.hasMotion || next.agentHandle !== request.agentHandle || next.conversationAnchorId !== request.conversationAnchorId)
+          throw new Error('The partner or the selected work changed.')
         const old = active
         const file = new File([body], format === 'glb' ? 'model.glb' : 'model.vrm', { type: 'model/gltf-binary' })
         replaceModel({
@@ -199,6 +252,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
         })
         layers = undefined
         active = next
+        cleanup = 'mounted'
         mountedBinding = target.agentBinding
         if (next.voiceId)
           consumed.add(next.voiceId)
@@ -206,7 +260,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
         // Publishing an empty selection first leaves other windows on that empty value.
         binding.value = mountedBinding
         if (old && old.displayId !== displayId)
-          await receiver.receive({ action: 'release', displayId: old.displayId })
+          void confirmStop(old.displayId)
         signal.throwIfAborted()
         await desktop.recall()
         if ((motion || format === 'glb') && !signal.aborted)
@@ -215,10 +269,16 @@ export function useNimiDisplay(desktop: DesktopStage) {
       catch (cause) {
         if (signal.aborted)
           return
-        if (committed)
-          await release()
-        else
-          await receiver.receive({ action: 'reject', displayId })
+        if (cleanup === 'mounted') {
+          release()
+        }
+        else if (cleanup === 'release') {
+          silence()
+          void confirmStop(displayId)
+        }
+        else {
+          await receiver.receive({ action: 'reject', displayId }).catch(report)
+        }
         report(cause)
       }
       finally {
@@ -300,13 +360,17 @@ export function useNimiDisplay(desktop: DesktopStage) {
     async function poll() {
       if (signal.aborted)
         return
+      for (const [displayId, attempts] of [...pendingStops]) {
+        pendingStops.delete(displayId)
+        void confirmStop(displayId, attempts)
+      }
       try {
         const response = await receiver.receive({ action: 'poll', displayId: active?.displayId })
         signal.throwIfAborted()
         if (response.state === 'prepare' || (response.state === 'active' && !active))
           await prepare(response)
         else if (active && (response.state !== 'active' || response.displayId !== active.displayId || binding.value !== mountedBinding))
-          await release()
+          release()
         else if (active)
           playback(response)
         await updateVisibility()
@@ -316,7 +380,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
         if (signal.aborted)
           return
         report(cause)
-        await release().catch(report)
+        release()
       }
       finally {
         if (!signal.aborted)
