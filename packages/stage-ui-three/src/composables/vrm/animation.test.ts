@@ -4,7 +4,7 @@ import { VRMCore as Core, VRMHumanoid } from '@pixiv/three-vrm-core'
 import { AnimationClip, AnimationMixer, Group, Object3D, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { reAnchorRootPositionTrack, useBlink } from './animation'
+import { advanceVrmMotion, reAnchorRootPositionTrack, useBlink } from './animation'
 
 /** Creates a real normalized rig without a model file or a renderer. */
 function createRig() {
@@ -60,6 +60,24 @@ function createPositionClip(hips: Object3D) {
   const track = new VectorKeyframeTrack(`${hips.name}.position`, [0, 1], [...first.toArray(), ...second.toArray()])
   return { track, clip: new AnimationClip('motion', 1, [track]) }
 }
+
+describe('advanceVrmMotion', () => {
+  it('holds an authored pose on successive frames, then resumes idle motion', () => {
+    const { vrm, hips } = createRig()
+    const idle = new AnimationMixer(vrm.scene)
+    idle.clipAction(createPositionClip(hips).clip).play()
+    const mixer = new AnimationMixer(vrm.scene)
+    const hold = new VectorKeyframeTrack(`${hips.name}.position`, [0, 1], [0, 1, 0, 0, 1, 0])
+    const cue = mixer.clipAction(new AnimationClip('listen', 1, [hold])).play()
+    for (let frame = 0; frame < 10; frame++) {
+      advanceVrmMotion(idle, cue, 0.05)
+      expect(hips.position.y).toBeCloseTo(1)
+    }
+    cue.stop()
+    advanceVrmMotion(idle, cue, 0.05)
+    expect(hips.position.y).not.toBeCloseTo(1)
+  })
+})
 
 describe('reAnchorRootPositionTrack', () => {
   // ROOT CAUSE:

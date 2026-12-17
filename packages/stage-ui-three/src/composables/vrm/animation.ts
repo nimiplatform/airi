@@ -1,6 +1,6 @@
 import type { VRMAnimation } from '@pixiv/three-vrm-animation'
 import type { VRMCore } from '@pixiv/three-vrm-core'
-import type { AnimationClip } from 'three'
+import type { AnimationAction, AnimationClip, AnimationMixer } from 'three'
 import type { Ref } from 'vue'
 
 import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
@@ -10,6 +10,17 @@ import { ref } from 'vue'
 
 import { useVRMLoader } from './loader'
 import { randomSaccadeInterval } from './utils/eye-motions'
+
+/**
+ * Three skips writes for held values. While the cue runs, advancing idle
+ * on the same bone overwrites that pose from the second frame onwards.
+ */
+export function advanceVrmMotion(idle: Pick<AnimationMixer, 'update'> | undefined, cue: AnimationAction | undefined, deltaSeconds: number) {
+  if (cue?.isRunning())
+    cue.getMixer().update(deltaSeconds)
+  else
+    idle?.update(deltaSeconds)
+}
 
 export interface GLTFUserdata extends Record<string, any> {
   vrmAnimations: VRMAnimation[]

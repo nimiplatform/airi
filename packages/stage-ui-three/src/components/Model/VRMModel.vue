@@ -70,6 +70,7 @@ import {
 } from '../../composables/shader/ibl'
 // From stage-ui-three package
 import {
+  advanceVrmMotion,
   clipFromVRMAnimation,
   loadVRMAnimation,
   reAnchorRootPositionTrack,
@@ -213,9 +214,9 @@ type UpdatableMaterial = Material & {
 }
 
 // Expressions
-// A cue owns the torso, gaze and blink until the clip returns to rest.
-// Apply this mixer after idle animation on the same frame clock.
 let listening: AnimationAction | undefined
+let authoredGaze = false
+let authoredBlink = false
 watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) => {
   if (!model || !url)
     return
@@ -224,6 +225,8 @@ watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) =>
   cleanup(() => {
     retired = true
     listening = undefined
+    authoredGaze = false
+    authoredBlink = false
     mixer.stopAllAction()
     mixer.uncacheRoot(model.scene)
   })
@@ -236,6 +239,8 @@ watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) =>
       return
     if (!clip || !clip.tracks.length || !clip.validate())
       throw new Error('Cannot play this partner motion.')
+    authoredGaze = Boolean(animation?.lookAtTrack)
+    authoredBlink = animation?.expressionTracks.preset.has('blink') ?? false
     listening = mixer.clipAction(clip).setLoop(LoopOnce, 1)
   }
   catch (cause) {
@@ -505,8 +510,7 @@ function bindManagedVrmInstanceRenderLoop() {
     const tracingEnabled = traceStart > 0
 
     const animationMixerMs = measureFrameStep(tracingEnabled, () => {
-      vrmAnimationMixer.value?.update(delta)
-      listening?.getMixer().update(delta)
+      advanceVrmMotion(vrmAnimationMixer.value, listening, delta)
     })
     const activeVrm = vrm.value
     const activeVrmGroup = vrmGroup.value
@@ -529,7 +533,20 @@ function bindManagedVrmInstanceRenderLoop() {
       activeVrm?.humanoid.update()
     })
     const lookAtMs = measureFrameStep(tracingEnabled, () => {
-      activeVrm?.lookAt?.update?.(delta)
+      const gaze = activeVrm?.lookAt
+      if (!gaze)
+        return
+      // The gaze proxy supplies the authored angles. A cached cursor target
+      // must not recompute them before the eye bones take the new pose.
+      const follow = gaze.autoUpdate
+      try {
+        if (authoredGaze && listening?.isRunning())
+          gaze.autoUpdate = false
+        gaze.update(delta)
+      }
+      finally {
+        gaze.autoUpdate = follow
+      }
     })
     const isEmoteActive = vrmEmote.value?.isEmoteActive?.value ?? false
 
@@ -537,7 +554,7 @@ function bindManagedVrmInstanceRenderLoop() {
       // The blink controller always advances so an emote starting mid-blink
       // cannot leave the eyelid stuck; during an emote it only holds the
       // blink morph at 0 instead of driving the sine curve.
-      if (!listening?.isRunning())
+      if (!authoredBlink || !listening?.isRunning())
         blink.update(activeVrm, delta, { suppress: isEmoteActive })
     })
     const lipSyncMs = measureFrameStep(tracingEnabled, () => {
@@ -1090,7 +1107,7 @@ onMounted(async () => {
     updateIblProbe(mode)
   }, { immediate: true })
   watch(focusPos, (newPos) => {
-    if (!listening?.isRunning())
+    if (!authoredGaze || !listening?.isRunning())
       idleEyeSaccades.instantUpdate(vrm.value, newPos)
   }, { immediate: true })
 })
@@ -1163,7 +1180,7 @@ defineExpose({
   },
   scene: computed(() => vrm.value?.scene),
   lookAtUpdate(target: Vec3) {
-    if (!listening?.isRunning())
+    if (!authoredGaze || !listening?.isRunning())
       idleEyeSaccades.instantUpdate(vrm.value, target)
   },
 })
