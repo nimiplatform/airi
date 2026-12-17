@@ -9,9 +9,13 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
   const { binding, selected, session, state } = storeToRefs(useNimiPartnersStore())
   const draft = ref('')
   const pendingRequest = shallowRef<string>()
+  // Keep the sender's ID until admission succeeds or the user changes the message.
+  // Switching partners discards this private receipt. A reconnect never sends.
+  let submission: { requestId: string, text: string, anchor: string } | undefined
   const identity = computed(() => nimiSnapshot.value?.identity.status === 'signed-in' ? nimiSnapshot.value.identity.viewKey : undefined)
   watch([binding, identity], () => {
     draft.value = ''
+    submission = undefined
   }, { flush: 'sync' })
 
   watch([session, selected], ([current, partner]) => {
@@ -28,21 +32,27 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
 
   async function send() {
     const current = session.value
-    if (!canSend.value || !current)
+    const anchor = state.value?.conversationAnchorId
+    if (!canSend.value || !current || !anchor)
       return
     const text = draft.value.trim()
-    const requestId = crypto.randomUUID()
+    if (!submission || submission.text !== text || submission.anchor !== anchor)
+      submission = { requestId: crypto.randomUUID(), text, anchor }
+    const { requestId } = submission
     pendingRequest.value = requestId
     try {
       await current.send({ requestId, parts: [{ kind: 'text', text }] })
-      if (pendingRequest.value === requestId && draft.value.trim() === text)
-        draft.value = ''
+      if (current === session.value && pendingRequest.value === requestId) {
+        submission = undefined
+        if (draft.value.trim() === text)
+          draft.value = ''
+      }
     }
     catch {
       // Kit publishes action errors to the conversation that issued the request.
     }
     finally {
-      if (pendingRequest.value === requestId)
+      if (current === session.value && pendingRequest.value === requestId)
         pendingRequest.value = undefined
     }
   }

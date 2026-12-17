@@ -60,11 +60,18 @@ it('keeps one draft and one pending send across chat views and releases the tran
     partners.manageSelected()
     expect(openCenter).toHaveBeenCalledExactlyOnceWith({ section: 'agents', agentHandle: 'current-west' })
     expect(chat.draft).toBe('Which pier?')
+    send.mockRejectedValueOnce(new Error('Receipt unavailable'))
+    await chat.send()
+    expect(chat.draft).toBe('Which pier?')
+    expect(send).toHaveBeenCalledOnce()
+    const original = send.mock.calls[0]
+    send.mockClear()
     const pending = chat.send()
     const remounted = useNimiPartnerChatStore()
     expect(remounted.draft).toBe('Which pier?')
     expect(remounted.canSend).toBe(false)
     await remounted.send()
+    expect(send.mock.calls[0]).toEqual(original)
     expect(send).toHaveBeenCalledExactlyOnceWith({
       agentHandle: 'current-west',
       conversationAnchorId: 'west-conversation',
