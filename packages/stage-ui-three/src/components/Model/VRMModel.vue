@@ -82,6 +82,7 @@ import { useVRMEmote } from '../../composables/vrm/expression'
 import { createVrmInteractionColliders } from '../../composables/vrm/interaction'
 import { resolveInternalVrmHooks } from '../../composables/vrm/internal-hooks'
 import { useVRMLipSync } from '../../composables/vrm/lip-sync'
+import { createListeningFace } from '../../composables/vrm/listening-face'
 import {
   createThreeRendererMemorySnapshot,
   createVrmSceneSummarySnapshot,
@@ -215,6 +216,7 @@ type UpdatableMaterial = Material & {
 
 // Expressions
 let listening: AnimationAction | undefined
+let listeningFace: ReturnType<typeof createListeningFace>
 let authoredGaze = false
 let authoredBlink = false
 watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) => {
@@ -225,6 +227,8 @@ watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) =>
   cleanup(() => {
     retired = true
     listening = undefined
+    listeningFace?.dispose()
+    listeningFace = undefined
     authoredGaze = false
     authoredBlink = false
     mixer.stopAllAction()
@@ -237,10 +241,11 @@ watch([vrm, () => props.listeningAnimation], async ([model, url], _, cleanup) =>
     const clip = await clipFromVRMAnimation(model, animation)
     if (retired)
       return
-    if (!clip || !clip.tracks.length || !clip.validate())
+    if (!animation || !clip || !clip.tracks.length || !clip.validate())
       throw new Error('Cannot play this partner motion.')
-    authoredGaze = Boolean(animation?.lookAtTrack)
-    authoredBlink = animation?.expressionTracks.preset.has('blink') ?? false
+    listeningFace = createListeningFace(model.expressionManager, animation)
+    authoredGaze = Boolean(animation.lookAtTrack)
+    authoredBlink = animation.expressionTracks.preset.has('blink')
     listening = mixer.clipAction(clip).setLoop(LoopOnce, 1)
   }
   catch (cause) {
@@ -560,21 +565,16 @@ function bindManagedVrmInstanceRenderLoop() {
     const lipSyncMs = measureFrameStep(tracingEnabled, () => {
       vrmLipSync.update(activeVrm, delta)
     })
-    // Read after lipSyncMs, not before: vrmLipSync.update() is what flips
-    // this flag for the current frame. Reading it earlier in the frame would
-    // hand the emote a stale value from the previous frame, letting it
-    // overwrite the mouth morph lip sync just wrote on the first frame of an
-    // utterance.
+    // Read this frame's result so an emote cannot overwrite the first vowel.
     const isLipSyncActive = vrmLipSync.isLipSyncActive?.value ?? false
+    const speaking = props.speechActive ?? isLipSyncActive
     const emoteMs = measureFrameStep(tracingEnabled, () => {
-      // Runs after lip sync: while speech is active the emote yields viseme
-      // mouth morphs (skipVisemes), and once lip sync falls silent the emote
-      // re-asserts its mouth targets over lip sync's zeroed weights. The
-      // state machine keeps advancing either way, so emotion transitions and
-      // the reset timeout stay in sync during long utterances.
-      vrmEmote.value?.update(delta, { skipVisemes: isLipSyncActive })
+      // The emote clock keeps advancing while speech owns the mouth.
+      vrmEmote.value?.update(delta, { skipVisemes: isLipSyncActive || (speaking && listening?.isRunning()) })
     })
     const expressionMs = measureFrameStep(tracingEnabled, () => {
+      if (listening)
+        listeningFace?.update(listening, speaking, isLipSyncActive)
       activeVrm?.expressionManager?.update()
     })
     const nodeConstraintMs = measureFrameStep(tracingEnabled, () => {

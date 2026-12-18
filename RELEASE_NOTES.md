@@ -1,5 +1,11 @@
 # AIRI for Nimi
 
+## 0.15.16
+
+### VRM expressions
+
+A paired VRMA can include a smile or an open mouth. During speech, the voice controls the lips. AIRI keeps eye and brow movement when the model can separate it from the mouth. Otherwise a conflicting expression pauses until speech ends.
+
 ## 0.15.15
 
 ### Desktop partners
