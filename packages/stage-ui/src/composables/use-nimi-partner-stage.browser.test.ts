@@ -48,6 +48,95 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it.each(['playing', 'muted', 'hidden', 'hidden and muted', 'unmounted', 'failed', 'switched', 'closed'])('recalls the current window without a new handoff (%s)', async (outcome) => {
+    const visible = ref(!outcome.startsWith('hidden'))
+    const muted = outcome.endsWith('muted')
+    const mounted = ref(true)
+    const restored = Promise.withResolvers<void>()
+    const restore = vi.fn(async () => {
+      await restored.promise
+      if (outcome === 'failed')
+        throw new Error('Window restore failed.')
+      visible.value = true
+    })
+    const actions: string[] = []
+    let activated = false
+    let recall = false
+    const receive = vi.fn(async ({ action }) => {
+      if (action !== 'poll')
+        actions.push(action)
+      if (action === 'activate')
+        activated = true
+      return {
+        state: activated ? 'active' : 'prepare',
+        displayId: 'original',
+        revision: '9',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+        canPlay: true,
+        autoplay: true,
+        voiceId: activated && action === 'poll' ? 'speech' : '',
+        recall: recall && action === 'poll',
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    const stage = effects.run(() => useNimiPartnerStage({
+      recall: async () => {
+        if (recall)
+          await restore()
+      },
+      visible: () => visible.value,
+      mounted: () => mounted.value,
+      muted: () => muted,
+      report,
+    }))!
+    try {
+      const initial = !visible.value ? 'hidden' : muted ? 'muted' : 'visible'
+      await vi.waitFor(() => expect(actions).toEqual(['read', 'activate', initial]))
+      if (outcome === 'playing' || outcome === 'failed')
+        await vi.waitFor(() => expect(stage.value?.voice).toBeDefined(), { timeout: 2000 })
+      const original = stage.value?.model
+      const speech = stage.value?.voice
+      actions.length = 0
+      recall = true
+      await vi.waitFor(() => expect(restore).toHaveBeenCalledOnce(), { timeout: 2000 })
+      if (outcome === 'switched')
+        useNimiPartnersStore().binding = 'binding-east'
+      if (outcome === 'closed')
+        session.abort()
+      if (outcome === 'unmounted')
+        mounted.value = false
+      restored.resolve()
+      if (outcome === 'failed') {
+        await vi.waitFor(() => expect(report).toHaveBeenCalledWith('Window restore failed.'))
+      }
+      else if (outcome === 'switched' || outcome === 'closed') {
+        await vi.waitFor(() => expect(restore).toHaveResolvedTimes(1))
+        expect(actions).toEqual([])
+        expect(report).not.toHaveBeenCalled()
+        return
+      }
+      else {
+        const final = !mounted.value ? 'hidden' : muted ? 'muted' : 'visible'
+        await vi.waitFor(() => expect(actions).toEqual([final]))
+        expect(report).not.toHaveBeenCalled()
+      }
+      expect(stage.value?.model).toBe(original)
+      expect(stage.value?.voice).toBe(speech)
+      expect(speech?.signal.aborted).not.toBe(true)
+      expect(stage.value?.partner?.agentHandle).toBe('handle-west')
+      expect(actions).not.toContain('release')
+    }
+    finally {
+      session.abort()
+      restored.resolve()
+    }
+  })
+
   it.each(['temporary', 'denied', 'unrelated receipt'])('keeps the new partner when the old stop acknowledgement fails (%s)', async (failure) => {
     let requested = 'west'
     let current = ''

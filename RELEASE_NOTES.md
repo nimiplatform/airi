@@ -1,5 +1,11 @@
 # AIRI for Nimi
 
+## 0.15.18
+
+### Desktop partners
+
+You can bring back the current partner window from Nimi Home. AIRI keeps the model on stage and lets a spoken reply finish.
+
 ## 0.15.17
 
 ### Animated GLB partners

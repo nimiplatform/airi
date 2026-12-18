@@ -333,7 +333,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
       const send = async () => {
         if (previous)
           await previous.catch(report)
-        if (signal.aborted || active?.displayId !== displayId)
+        if (signal.aborted || active?.displayId !== displayId || binding.value !== mountedBinding)
           return
         // Never grant playback to a window that went silent while waiting.
         if (action === 'visible' && !audible())
@@ -367,12 +367,35 @@ export function useNimiDisplay(desktop: DesktopStage) {
       try {
         const response = await receiver.receive({ action: 'poll', displayId: active?.displayId })
         signal.throwIfAborted()
-        if (response.state === 'prepare' || (response.state === 'active' && !active))
+        if (response.state === 'prepare' || (response.state === 'active' && !active)) {
           await prepare(response)
-        else if (active && (response.state !== 'active' || response.displayId !== active.displayId || binding.value !== mountedBinding))
+        }
+        else if (active && (response.state !== 'active' || response.displayId !== active.displayId || response.agentHandle !== active.agentHandle || binding.value !== mountedBinding)) {
           release()
-        else if (active)
+        }
+        else if (active) {
           playback(response)
+          if (response.recall && desktop.mounted()) {
+            const current = () => !signal.aborted && binding.value === mountedBinding && partners.selected?.agentHandle === response.agentHandle
+            if (!current())
+              return
+            const previous = visibility
+            try {
+              await desktop.recall()
+            }
+            catch (error) {
+              if (current())
+                report(error)
+              return
+            }
+            if (!current())
+              return
+            // The visibility watcher can report a restored window before the
+            // desktop call returns. A window that stayed visible still needs a receipt.
+            if (visibility === previous)
+              visibility = undefined
+          }
+        }
         await updateVisibility()
         lastIssue = ''
       }
