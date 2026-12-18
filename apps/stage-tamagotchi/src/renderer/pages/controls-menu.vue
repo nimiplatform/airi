@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { ControlsMenuAction, ControlsMenuRequest } from '../../shared/eventa'
-
 import { defineInvokeHandler } from '@moeru/eventa'
 import { electron } from '@proj-airi/electron-eventa'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useEventListener } from '@vueuse/core'
-import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, watch } from 'vue'
 
 import ControlsIslandMenu from '../components/stage-islands/controls-island/controls-island-menu.vue'
 
@@ -15,33 +14,19 @@ import {
   electronControlsMenuPageMounted,
   electronControlsMenuShow,
 } from '../../shared/eventa'
-
-const open = ref(false)
-/** The last request of the main window. The anchor is in the coordinates of this window. */
-const request = shallowRef<ControlsMenuRequest>()
-/** The item that the main window carries out after the menu closes. Each request clears it. */
-let action: ControlsMenuAction | undefined
-function chooseAction(next: ControlsMenuAction) {
-  action = next
-}
+import { useControlsMenu } from '../composables/use-controls-menu'
 
 const reportClosed = useElectronEventaInvoke(electronControlsMenuClosed)
 const reportNotificationsRead = useElectronEventaInvoke(electronControlsMenuNotificationsRead)
 const reportMounted = useElectronEventaInvoke(electronControlsMenuPageMounted)
 const setIgnoreMouseEvents = useElectronEventaInvoke(electron.window.setIgnoreMouseEvents)
 
-function finishMenu() {
-  if (open.value)
-    return
-  request.value = undefined
-  void reportClosed(action)
-}
+const cards = useAiriCardStore()
+const { open, request, show, chooseAction, finishMenu } = useControlsMenu(() => cards.activeCardId, reportClosed)
 
 // The main process shows the window after this resolves, so the first frame already holds the open menu.
 onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronControlsMenuShow, async (next) => {
-  request.value = next
-  action = undefined
-  open.value = true
+  show(next)
   await setIgnoreMouseEvents([false, { forward: false }])
   await nextTick()
 }))

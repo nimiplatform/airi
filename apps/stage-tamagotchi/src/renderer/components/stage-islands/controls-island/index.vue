@@ -96,6 +96,11 @@ async function openAppMenu() {
   const { x, y, width, height } = button.getBoundingClientRect()
   const binding = partners.partnerMode ? partners.binding : undefined
   const scope = partners.scope
+  // A selection can change and return before the other window answers.
+  let stale = false
+  const stop = watch([() => partners.binding, () => partners.scope, () => cards.activeCardId], () => {
+    stale = true
+  }, { flush: 'sync', once: true })
   menuOpen.value = true
   // The request answers when the menu closes, with the item that this window carries out.
   let action: ControlsMenuAction | undefined
@@ -112,8 +117,12 @@ async function openAppMenu() {
     console.error('Failed to open the app menu:', errorMessageFrom(error) ?? 'unknown')
   }
   finally {
+    stop()
     menuOpen.value = false
   }
+
+  if (stale)
+    return
 
   if (action && typeof action === 'object' && action.type === 'switch-character') {
     const { characterId } = action

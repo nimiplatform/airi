@@ -7,9 +7,12 @@ import { computed, shallowRef, watch } from 'vue'
 
 import { nimiSession, nimiShell, nimiSnapshot } from '../libs/nimi-session'
 
+/** Other windows can detect a partner change without a conversation session. */
+export const NIMI_PARTNER_BINDING_KEY = 'airi/nimi/selected-partner'
+
 export const useNimiPartnersStore = defineStore('nimi-partners', () => {
   // Only the reference binding survives a restart. Handles belong to one Runtime session.
-  const binding = useLocalStorage('airi/nimi/selected-partner', '', { writeDefaults: false, flush: 'sync' })
+  const binding = useLocalStorage(NIMI_PARTNER_BINDING_KEY, '', { writeDefaults: false, flush: 'sync' })
   const scope = computed(() => {
     const runtime = nimiSnapshot.value?.runtime
     return runtime?.status === 'connected' && runtime.scope.features.localAgents ? runtime.scope : undefined

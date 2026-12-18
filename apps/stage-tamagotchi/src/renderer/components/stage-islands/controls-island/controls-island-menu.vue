@@ -89,6 +89,8 @@ const cardList = computed(() => Array.from(cards.value.entries()).map(([id, card
 const activeCardName = computed(() => cards.value.get(activeCardId.value)?.name)
 // `activateCard` also saves the choice, selects the default avatar of the character, and applies its module settings.
 async function switchCharacter(id: string) {
+  if (!open.value)
+    return
   if (props.partnerName !== null) {
     emit('action', { type: 'switch-character', characterId: id })
     open.value = false
@@ -119,7 +121,7 @@ const { speechMuted, toggleSpeechMuted } = useStopSpeakingButton({
 const characterVoice = computed({
   get: () => !speechMuted.value,
   set: (on: boolean) => {
-    if (on === speechMuted.value)
+    if (open.value && on === speechMuted.value)
       toggleSpeechMuted()
   },
 })
