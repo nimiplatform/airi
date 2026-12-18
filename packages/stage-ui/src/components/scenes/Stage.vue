@@ -36,6 +36,7 @@ import StageRenderError from './stage-render-error.vue'
 // import { useDuckDb } from '../../composables/use-duck-db'
 import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '../../constants/emotions'
 import { useLive2DStageMotionMagic } from '../../features/motions/live2d/use-live2d-stage-motion-magic'
+import { partnerSpeechMouth } from '../../libs/audio/partner-speech'
 import { createAvatarTouchAggregator } from '../../libs/avatar-touch/notify'
 import { syncedRoles, usePiniaSynced } from '../../libs/pinia/synced-context'
 import { getSpeechBusContext, speechOutputGetPlaybackState, speechOutputPlaybackStateChangedEvent } from '../../services/speech/bus'
@@ -428,8 +429,10 @@ function connectSpeech(node: AudioNode) {
 }
 
 watch(() => props.partnerStage?.voice, async (utterance, _, cleanup) => {
-  if (!utterance)
+  if (!utterance || utterance.signal.aborted)
     return
+  const layers = props.partnerStage?.model?.layers
+  let releaseMouth: (() => void) | undefined
   let source: AudioBufferSourceNode | undefined
   let cancelled = false
   function stop() {
@@ -439,6 +442,8 @@ watch(() => props.partnerStage?.voice, async (utterance, _, cleanup) => {
       source.stop()
       source.disconnect()
       source = undefined
+      releaseMouth?.()
+      releaseMouth = undefined
       resetSpeakingState()
     }
   }
@@ -460,7 +465,9 @@ watch(() => props.partnerStage?.voice, async (utterance, _, cleanup) => {
     source.buffer = audio
     source.connect(partnerOutput)
     source.onended = stop
-    source.start()
+    const startedAtSeconds = audioContext.currentTime
+    source.start(startedAtSeconds)
+    releaseMouth = layers?.followSpeech(partnerSpeechMouth(audioContext, audio, startedAtSeconds))
     nowSpeaking.value = true
   }
   catch (error) {

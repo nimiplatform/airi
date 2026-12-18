@@ -1,7 +1,8 @@
 import type { AnimationAction, AnimationClip, Group } from 'three'
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
 import { VRMUtils } from '@pixiv/three-vrm'
-import { AnimationMixer, Box3, LoopOnce, Mesh, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three'
+import { AnimationMixer, Box3, LoopOnce, MathUtils, Mesh, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three'
 
 import { useVRMLoader } from './vrm/loader'
 
@@ -55,6 +56,63 @@ function listeningClip(body: Group, clips: AnimationClip[]) {
   return clip
 }
 
+interface MouthTarget {
+  weights: number[]
+  index: number
+  close: boolean
+  authored: number
+}
+
+// The loader keeps the last duplicate name and can substitute the base positions for a missing target.
+function mouthTargets(gltf: GLTF): MouthTarget[] {
+  const targets: MouthTarget[] = []
+  let usable = true
+  gltf.scene.traverseVisible((mesh) => {
+    if (!(mesh instanceof Mesh) || !usable)
+      return
+    const slot = gltf.parser.associations.get(mesh)?.meshes
+    if (slot == null)
+      return
+    const names: unknown = gltf.parser.json.meshes[slot].extras?.targetNames
+    if (!Array.isArray(names))
+      return
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    if (!materials.some(material => material.visible && (!material.transparent || material.opacity > 0)))
+      return
+    const geometry = mesh.geometry
+    const weights = mesh.morphTargetInfluences
+    for (const key of ['jawOpen', 'mouthClose']) {
+      const index = names.indexOf(key)
+      if (index < 0)
+        continue
+      const delta = geometry.morphAttributes.position?.[index]
+      const base = geometry.attributes.position
+      if (!weights || weights.length !== names.length || index !== names.lastIndexOf(key)
+        || !geometry.morphTargetsRelative || !delta || delta === base || delta.count !== base.count || delta.itemSize !== 3) {
+        usable = false
+        return
+      }
+      const vertices = geometry.index
+      let moves = false
+      for (let i = 0; i < (vertices?.count ?? base.count); i++) {
+        const vertex = vertices ? vertices.getX(i) : i
+        const x = delta.getX(vertex)
+        const y = delta.getY(vertex)
+        if (!Number.isFinite(x + y + delta.getZ(vertex)))
+          throw new Error('The GLB mouth has invalid vertex positions.')
+        if (x || y)
+          moves = true
+      }
+      if (!moves) {
+        usable = false
+        return
+      }
+      targets.push({ weights, index, close: key === 'mouthClose', authored: 0 })
+    }
+  })
+  return usable && targets.some(target => !target.close) ? targets : []
+}
+
 /**
  * A prepared stage owns the decoded meshes, the drawing buffer and its animation
  * clock until the partner selection releases them. Only the mounted scene can play.
@@ -65,9 +123,13 @@ export class LayeredGltf {
   private readonly renderer = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
   private readonly size: Vector3
   private readonly action: AnimationAction
+  private readonly hasClosedLips: boolean
   private previousFrameMs?: number
+  private frame?: number
+  private speech?: () => number
 
-  constructor(body: Group, clip: AnimationClip) {
+  constructor(body: Group, clip: AnimationClip, private readonly mouth: MouthTarget[]) {
+    this.hasClosedLips = mouth.some(target => target.close)
     const bounds = new Box3().setFromObject(body, true)
     this.size = bounds.getSize(new Vector3())
     const camera = this.camera
@@ -95,31 +157,84 @@ export class LayeredGltf {
     this.camera.right = halfHeight * width / height
     this.camera.left = -this.camera.right
     this.camera.updateProjectionMatrix()
-    this.renderer.render(this.scene, this.camera)
+    this.draw()
   }
 
   play() {
     this.action.reset().play()
     this.previousFrameMs = undefined
-    this.renderer.setAnimationLoop((frameMs) => {
-      const deltaSeconds = (frameMs - (this.previousFrameMs ?? frameMs)) / 1000
-      this.previousFrameMs = frameMs
-      this.action.getMixer().update(deltaSeconds)
+    this.schedule()
+  }
+
+  followSpeech(read: () => number) {
+    if (!this.mouth.length)
+      return
+    this.speech = read
+    this.schedule()
+    return () => {
+      if (this.speech !== read)
+        return
+      this.speech = undefined
+      this.draw()
+    }
+  }
+
+  private draw() {
+    if (!this.speech) {
       this.renderer.render(this.scene, this.camera)
-      if (!this.action.isRunning())
-        this.stop()
+      return
+    }
+    // A quiet frame still belongs to this voice. The mixer owns the weights between draws.
+    const opening = MathUtils.clamp(this.speech(), 0, 1)
+    // Fold the painted lip line early so it cannot cross an opening mouth.
+    const closed = 1 - MathUtils.smoothstep(opening, 0, 0.1)
+    const jaw = this.hasClosedLips ? opening * MathUtils.smoothstep(opening, 0.07, 0.09) : opening
+    for (const target of this.mouth) {
+      target.authored = target.weights[target.index]
+      target.weights[target.index] = target.close ? closed : jaw
+    }
+    try {
+      this.renderer.render(this.scene, this.camera)
+    }
+    finally {
+      for (const target of this.mouth)
+        target.weights[target.index] = target.authored
+    }
+  }
+
+  private schedule() {
+    if (this.frame !== undefined)
+      return
+    this.frame = requestAnimationFrame((frameMs) => {
+      this.frame = undefined
+      if (this.action.isRunning()) {
+        const deltaSeconds = (frameMs - (this.previousFrameMs ?? frameMs)) / 1000
+        this.previousFrameMs = frameMs
+        this.action.getMixer().update(deltaSeconds)
+        if (!this.action.isRunning())
+          this.action.stop()
+      }
+      this.draw()
+      if (this.speech || this.action.isRunning())
+        this.schedule()
     })
   }
 
-  stop() {
-    this.renderer.setAnimationLoop(null)
+  private reset() {
+    if (this.frame !== undefined)
+      cancelAnimationFrame(this.frame)
+    this.frame = undefined
+    this.speech = undefined
     this.action.stop()
-    this.renderer.render(this.scene, this.camera)
+  }
+
+  stop() {
+    this.reset()
+    this.draw()
   }
 
   dispose() {
-    this.renderer.setAnimationLoop(null)
-    this.action.stop()
+    this.reset()
     this.action.getMixer().uncacheRoot(this.action.getRoot())
     this.canvas.remove()
     this.renderer.dispose()
@@ -135,7 +250,7 @@ export async function prepareLayeredGltf(bytes: ArrayBuffer) {
   let stage: LayeredGltf | undefined
   try {
     const clip = listeningClip(gltf.scene, gltf.animations)
-    stage = new LayeredGltf(gltf.scene, clip)
+    stage = new LayeredGltf(gltf.scene, clip, mouthTargets(gltf))
     stage.resize(192, 256, 1)
     const gl = stage.canvas.getContext('webgl2')
     if (!gl)

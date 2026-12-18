@@ -1,5 +1,11 @@
 # AIRI for Nimi
 
+## 0.15.17
+
+### Animated GLB partners
+
+GLB characters with a working `jawOpen` shape move their mouths during spoken replies. When speech stops, the mouth returns to the current pose. The rest of the motion continues.
+
 ## 0.15.16
 
 ### VRM expressions
