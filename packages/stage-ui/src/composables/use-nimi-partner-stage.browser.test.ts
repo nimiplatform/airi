@@ -393,6 +393,164 @@ describe('nimi partner stage', () => {
     }
   })
 
+  it.each([
+    ['muted', 'slow receipt'],
+    ['hidden', 'slow receipt'],
+    ['muted', 'failed report'],
+    ['hidden', 'late poll'],
+  ])('discards the old voice after a quick %s transition with a %s', async (pause, delay) => {
+    const visible = ref(true)
+    const muted = ref(false)
+    const gate = Promise.withResolvers<void>()
+    const reports: string[] = []
+    let active = false
+    let enabled = false
+    let ticket = ''
+    const receive = vi.fn(async ({ action }) => {
+      if (action === 'activate')
+        active = true
+      if (action === 'visible') {
+        reports.push(action)
+        enabled = true
+      }
+      if (action === pause) {
+        reports.push(action)
+        if (delay === 'failed report' && reports.length === 2)
+          throw new Error('No receipt.')
+        if (delay !== 'late poll')
+          await gate.promise
+        enabled = false
+        ticket = ''
+      }
+      const response = {
+        state: active ? 'active' : 'prepare',
+        displayId: 'display-west',
+        revision: '3',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+        canPlay: enabled,
+        autoplay: true,
+        voiceId: enabled ? ticket : '',
+        voiceTurnRef: ticket,
+      }
+      if (action === 'poll' && ticket === 'old' && delay === 'late poll')
+        await gate.promise
+      return response
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    vi.useFakeTimers()
+    try {
+      const stage = effects.run(() => useNimiPartnerStage({
+        recall: async () => {},
+        visible: () => visible.value,
+        mounted: () => true,
+        muted: () => muted.value,
+        report,
+      }))!
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reports).toEqual(['visible'])
+      ticket = 'old'
+      if (delay === 'late poll')
+        await vi.advanceTimersByTimeAsync(500)
+      muted.value = pause === 'muted'
+      visible.value = pause !== 'hidden'
+      muted.value = false
+      visible.value = true
+      await vi.advanceTimersByTimeAsync(500)
+      expect(stage.value?.voice).toBeUndefined()
+      if (delay !== 'late poll')
+        expect(reports.at(-1)).toBe(pause)
+      gate.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(stage.value?.voice).toBeUndefined()
+      expect(reports).toEqual(delay === 'failed report' ? ['visible', pause, pause, 'visible'] : ['visible', pause, 'visible'])
+      expect(report).toHaveBeenCalledTimes(delay === 'failed report' ? 1 : 0)
+      ticket = 'new'
+      await vi.advanceTimersByTimeAsync(500)
+      const voice = stage.value!.voice!
+      expect(await voice.read()).toEqual(Uint8Array.of(1))
+      expect(await voice.current()).toBe(true)
+      muted.value = true
+      expect(voice.signal.aborted).toBe(true)
+    }
+    finally {
+      session.abort()
+      gate.resolve()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['replaced', 'released', 'closed'])('ignores a late mute receipt once the display is %s', async (end) => {
+    const muted = ref(false)
+    const gate = Promise.withResolvers<void>()
+    let requested = 'west'
+    let active = ''
+    const receive = vi.fn(async ({ action, displayId }) => {
+      if (action === 'release' || !requested)
+        return { state: 'released', displayId }
+      if (action === 'activate')
+        active = displayId
+      if (action === 'muted') {
+        await gate.promise
+        return { state: 'active', displayId }
+      }
+      return {
+        state: active === requested ? 'active' : 'prepare',
+        displayId: requested,
+        revision: '3',
+        agentHandle: `handle-${requested}`,
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+        autoplay: true,
+        canPlay: true,
+        voiceId: action === 'poll' && active === 'east' ? 'new' : '',
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    vi.useFakeTimers()
+    try {
+      const stage = effects.run(() => useNimiPartnerStage({
+        recall: async () => {},
+        visible: () => true,
+        mounted: () => true,
+        muted: () => muted.value,
+        report,
+      }))!
+      await vi.advanceTimersByTimeAsync(0)
+      muted.value = true
+      muted.value = false
+      expect(receive).toHaveBeenCalledWith({ action: 'muted', displayId: 'west' })
+      if (end === 'closed')
+        session.abort()
+      requested = end === 'replaced' ? 'east' : ''
+      await vi.advanceTimersByTimeAsync(1000)
+      const voice = stage.value?.voice
+      if (end === 'replaced')
+        expect(voice).toBeDefined()
+      else
+        expect(stage.value?.model).toBeUndefined()
+      receive.mockClear()
+      gate.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(receive).not.toHaveBeenCalled()
+      expect(report).not.toHaveBeenCalled()
+      expect(stage.value?.voice).toBe(voice)
+      expect(voice?.signal.aborted).not.toBe(true)
+    }
+    finally {
+      session.abort()
+      gate.resolve()
+      vi.useRealTimers()
+    }
+  })
+
   it('receives the named partner and discards voice when the stage hides', async () => {
     const body = Uint8Array.of(8, 3, 9)
     const visible = ref(true)

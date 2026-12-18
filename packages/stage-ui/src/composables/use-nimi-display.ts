@@ -109,7 +109,9 @@ export function useNimiDisplay(desktop: DesktopStage) {
     let appearance: AbortController | undefined
     let timer: ReturnType<typeof setTimeout>
     let visibility: Visibility | undefined
-    let pendingVisibility: Promise<void> | undefined
+    let reportingVisibility = false
+    let pendingPause: Exclude<Visibility, 'visible'> | undefined
+    let playbackRevision = 0
     const consumed = new Set<string>()
     const pendingStops = new Map<string, number>()
 
@@ -133,7 +135,8 @@ export function useNimiDisplay(desktop: DesktopStage) {
       active = undefined
       listening.value = ''
       visibility = undefined
-      pendingVisibility = undefined
+      reportingVisibility = false
+      pendingPause = undefined
       consumed.clear()
       dispose(model.value)
       model.value = next
@@ -295,8 +298,14 @@ export function useNimiDisplay(desktop: DesktopStage) {
       }
     }
 
+    function stageVisibility(): Visibility {
+      if (!desktop.visible() || !desktop.mounted())
+        return 'hidden'
+      return desktop.muted() ? 'muted' : 'visible'
+    }
+
     function audible() {
-      return desktop.visible() && desktop.mounted() && !desktop.muted() && binding.value === mountedBinding
+      return !pendingPause && stageVisibility() === 'visible' && binding.value === mountedBinding
     }
     function playback(display: Delivery) {
       if (!audible() || !canPlay(display) || active?.voiceId !== display.voiceId)
@@ -325,44 +334,49 @@ export function useNimiDisplay(desktop: DesktopStage) {
     async function updateVisibility() {
       if (!active)
         return
-      let action: Visibility = 'hidden'
-      if (desktop.visible() && desktop.mounted())
-        action = desktop.muted() ? 'muted' : 'visible'
+      const action = stageVisibility()
       if (action === 'hidden')
         listening.value = ''
-      if (action !== 'visible')
+      if (action !== 'visible') {
         silence()
-      if (visibility === action)
+        // Runtime clears the previous voice on a mute or hide report.
+        // A quick restore must wait for that receipt, even after an error.
+        if (visibility !== action)
+          pendingPause = action
+      }
+      if (reportingVisibility)
         return
 
-      // The first frame can mount while the pre-mount hidden report is still
-      // in flight. Runtime applies reports in arrival order for this display.
       const { displayId } = active
-      const previous = pendingVisibility
-      const send = async () => {
-        if (previous)
-          await previous.catch(report)
-        if (signal.aborted || active?.displayId !== displayId || binding.value !== mountedBinding)
-          return
-        // Never grant playback to a window that went silent while waiting.
-        if (action === 'visible' && !audible())
-          return
-        await receiver.receive({ action, displayId })
-      }
-      visibility = action
-      const sent = send()
-      pendingVisibility = sent
+      const current = () => !signal.aborted && active?.displayId === displayId && binding.value === mountedBinding
+      reportingVisibility = true
       try {
-        await sent
+        // Only one report can run per display. The stage can mount or hide
+        // again while Runtime confirms the previous state.
+        while (current()) {
+          const next = pendingPause ?? stageVisibility()
+          if (visibility === next)
+            return
+          visibility = undefined
+          const receipt = await receiver.receive({ action: next, displayId })
+          if (!current())
+            return
+          if (receipt.state !== 'active' || receipt.displayId !== displayId)
+            throw new Error('The display request expired.')
+          visibility = next
+          if (pendingPause === next) {
+            pendingPause = undefined
+            playbackRevision++
+          }
+        }
       }
       catch (error) {
-        if (pendingVisibility === sent)
-          visibility = undefined
-        throw error
+        if (current())
+          throw error
       }
       finally {
-        if (pendingVisibility === sent)
-          pendingVisibility = undefined
+        if (active?.displayId === displayId)
+          reportingVisibility = false
       }
     }
 
@@ -374,6 +388,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
         void confirmStop(displayId, attempts)
       }
       try {
+        const revision = playbackRevision
         const response = await receiver.receive({ action: 'poll', displayId: active?.displayId })
         signal.throwIfAborted()
         if (response.state === 'prepare' || (response.state === 'active' && !active)) {
@@ -389,7 +404,9 @@ export function useNimiDisplay(desktop: DesktopStage) {
             await hide().catch(report)
         }
         else if (active) {
-          playback(response)
+          // A late poll can still carry the voice that Runtime just cleared.
+          if (revision === playbackRevision)
+            playback(response)
           if (response.recall && desktop.mounted()) {
             const current = () => !signal.aborted && binding.value === mountedBinding && partners.selected?.agentHandle === response.agentHandle
             if (!current())
