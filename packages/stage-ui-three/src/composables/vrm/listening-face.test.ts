@@ -1,12 +1,12 @@
 import { VRMExpression, VRMExpressionManager, VRMExpressionMorphTargetBind } from '@pixiv/three-vrm'
 import { createVRMAnimationExpressionTracks, VRMAnimation } from '@pixiv/three-vrm-animation'
-import { AnimationClip, AnimationMixer, Float32BufferAttribute, Group, LoopOnce, Mesh, NumberKeyframeTrack } from 'three'
+import { AnimationClip, AnimationMixer, Float32BufferAttribute, Group, LoopOnce, Mesh, NumberKeyframeTrack, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { advanceVrmMotion } from './animation'
 import { createListeningFace } from './listening-face'
 
-function face(parts?: 'separate' | 'overlap' | 'incomplete' | 'mislabeled') {
+function face(parts?: 'separate' | 'overlap' | 'incomplete' | 'mislabeled', localSmile = false) {
   const scene = new Group()
   const mesh = new Mesh()
   mesh.morphTargetInfluences = [0, 0, 0]
@@ -19,6 +19,7 @@ function face(parts?: 'separate' | 'overlap' | 'incomplete' | 'mislabeled') {
     mesh.morphTargetInfluences.push(0, 0, 0)
     mesh.geometry.morphTargetsRelative = true
     const delta = (brow: number, eye: number, jaw: number) => new Float32BufferAttribute([brow, 0, 0, 0, eye, 0, 0, jaw, 0], 3)
+    mesh.geometry.setAttribute('position', delta(0, 0, 0))
     mesh.geometry.morphAttributes.position = [
       delta(1, 1, 1),
       delta(0, 0, 2),
@@ -34,12 +35,14 @@ function face(parts?: 'separate' | 'overlap' | 'incomplete' | 'mislabeled') {
   for (const [index, name] of names.entries()) {
     const expression = new VRMExpression(name)
     expression.addBind(new VRMExpressionMorphTargetBind({ primitives: [mesh], index, weight: 1 }))
-    if (name === 'happy') {
+    if (name === 'happy' && !localSmile) {
       expression.overrideBlink = 'blend'
       expression.overrideMouth = 'blend'
     }
     scene.add(expression)
     manager.registerExpression(expression)
+    if (localSmile && name === 'happy')
+      continue
     const weight = [0.6, 0.5, 1][index]
     animation.expressionTracks.preset.set(name, new NumberKeyframeTrack(name, [0, 0.5, 2, 3], [0, weight, weight, 0]))
   }
@@ -55,10 +58,87 @@ function face(parts?: 'separate' | 'overlap' | 'incomplete' | 'mislabeled') {
     manager.update()
     return [...mesh.morphTargetInfluences!]
   }
-  return { frame, manager, cue, animation, pose }
+  return { frame, manager, cue, animation, pose, mesh }
 }
 
 describe('listening expressions', () => {
+  it('keeps a local smile on the lips and brow without closing the lids twice', () => {
+    const { frame, manager, cue, pose, mesh } = face('separate', true)
+    const happy = manager.getExpression('happy')!
+    const original = [...happy.binds]
+    const vertex = (index: number) => mesh.getVertexPosition(index, new Vector3())
+    manager.setValue('happy', 0.7)
+    frame(0.25, 0.4)
+    expect(vertex(1).y).toBeCloseTo(0.5 + 0.7 * 0.5)
+    frame(0.25, 0.4)
+    expect(vertex(1).y).toBeCloseTo(1)
+    expect(vertex(2).y).toBeCloseTo(0.7 + 2 * 0.4)
+    expect(vertex(0).x).toBeCloseTo(0.7)
+    frame(0.1, 0)
+    expect(vertex(1).y).toBeCloseTo(1)
+    expect(vertex(2).y).toBeCloseTo(0.7)
+    cue.stop()
+    frame(0, 0)
+    expect(vertex(1).y).toBeCloseTo(0.7)
+    expect(happy.binds).toEqual(original)
+    cue.reset().play()
+    frame(0.5)
+    pose?.dispose()
+    expect(happy.binds).toEqual(original)
+    expect(mesh.morphTargetInfluences?.[4]).toBe(0)
+  })
+
+  it.each(['overlap', 'mislabeled'] as const)('leaves the model in control with %s eye and lip targets', (parts) => {
+    const { manager, frame, mesh } = face(parts, true)
+    manager.setValue('happy', 0.7)
+    frame(1)
+    expect(mesh.getVertexPosition(1, new Vector3()).y).toBeCloseTo(1.7)
+    expect(manager.getExpression('happy')?.binds).toHaveLength(1)
+  })
+
+  it.each(['no eye shape', 'opens the lid', 'no blink track', 'native override'] as const)('keeps native expression rules for %s', (reason) => {
+    const { manager, mesh, animation, pose, cue } = face('separate', true)
+    pose?.dispose()
+    const happy = manager.getExpression('happy')!
+    if (reason === 'no eye shape')
+      delete mesh.morphTargetDictionary!.Fcl_EYE_Joy
+    if (reason === 'opens the lid')
+      mesh.geometry.morphAttributes.position![2].setY(1, -1)
+    if (reason === 'no blink track')
+      animation.expressionTracks.preset.delete('blink')
+    if (reason === 'native override')
+      happy.overrideBlink = 'blend'
+    const next = createListeningFace(manager, animation)
+    manager.setValue('happy', 0.7)
+    advanceVrmMotion(undefined, cue, 1)
+    next?.update(cue, false, false)
+    manager.update()
+    expect(happy.binds).toHaveLength(1)
+    expect(mesh.morphTargetInfluences?.[4]).toBe(0)
+    next?.dispose()
+  })
+
+  it('does not take control without a listening blink or when the clip owns the smile', () => {
+    const { manager, animation, cue, pose, mesh } = face('separate')
+    const happy = manager.getExpression('happy')!
+    happy.overrideBlink = 'none'
+    happy.overrideMouth = 'none'
+    pose?.dispose()
+    const authored = createListeningFace(manager, animation)
+    advanceVrmMotion(undefined, cue, 1)
+    manager.setValue('happy', 0.7)
+    authored?.update(cue, false, false)
+    manager.update()
+    expect(mesh.getVertexPosition(1, new Vector3()).y).toBeCloseTo(1.6)
+    authored?.dispose()
+    animation.expressionTracks.preset.clear()
+    expect(createListeningFace(manager, animation)).toBeUndefined()
+    manager.setValue('happy', 0.7)
+    manager.setValue('blink', 0)
+    manager.update()
+    expect(mesh.getVertexPosition(1, new Vector3()).y).toBeCloseTo(0.7)
+  })
+
   it('restores the current pose after the speech driver clears a held vowel', () => {
     const { frame, manager } = face()
     expect(frame(1)).toEqual([expect.closeTo(0.6), expect.closeTo(0.2), expect.closeTo(0.4)])

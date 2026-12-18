@@ -4,6 +4,7 @@ import type { AnimationAction, Mesh } from 'three'
 
 // Match VRMLoaderPlugin. The separate core bundle has its own constructors.
 import { VRMExpressionMorphTargetBind } from '@pixiv/three-vrm'
+import { Vector3 } from 'three'
 
 /**
  * Some models contain the same pose as a full face and as three separate
@@ -96,6 +97,91 @@ function speechBindings(expression: VRMExpression, vowels: VRMExpressionMorphTar
 }
 
 /**
+ * A head touch can move the same lids as an authored blink. Check the
+ * local eye shape against the model's actual blink, smile and vowel targets.
+ */
+function localSmile(manager: VRMExpressionManager, animation: VRMAnimation, vowels: VRMExpressionMorphTargetBind[]) {
+  const { preset, custom } = animation.expressionTracks
+  if (!preset.has('blink') || preset.has('happy') || custom.has('happy'))
+    return
+  const smile = manager.getExpression('happy')
+  const blink = manager.getExpression('blink')
+  if (!blink || !smile || smile.overrideBlink !== 'none' || smile.overrideMouth !== 'none' || smile.binds.length !== 1)
+    return
+  const [full] = smile.binds
+  if (!(full instanceof VRMExpressionMorphTargetBind) || full.weight <= 0)
+    return
+  const { primitives, index, weight } = full
+  const names = primitives[0]?.morphTargetDictionary
+  if (!names)
+    return
+  const family = Object.keys(names).find(name => names[name] === index && name.includes('_ALL_'))
+  if (!family)
+    return
+  const name = family.replace('_ALL_', '_EYE_')
+  const eyes = names[name]
+  if (eyes == null || eyes === index)
+    return
+
+  const eye = new Vector3()
+  const lid = new Vector3()
+  const delta = new Vector3()
+  let matched = 0
+  let other = 0
+  let direction = 0
+  for (const mesh of primitives) {
+    const targets = mesh.geometry.morphAttributes.position
+    const close = blink.binds.find(bind => bind instanceof VRMExpressionMorphTargetBind && bind.primitives.includes(mesh))
+    if (!targets || !mesh.geometry.morphTargetsRelative || mesh.morphTargetDictionary?.[family] !== index
+      || mesh.morphTargetDictionary[name] !== eyes || mesh.morphTargetInfluences?.[eyes] == null
+      || !(close instanceof VRMExpressionMorphTargetBind) || close.weight <= 0 || close.index === eyes) {
+      return
+    }
+    const speech = vowels.filter(bind => bind.primitives.includes(mesh))
+    const count = mesh.geometry.attributes.position.count
+    if (![eyes, index, close.index].every(i => targets[i]?.count === count) || speech.some(bind => bind.index === eyes))
+      return
+    for (let i = 0; i < count; i++) {
+      const strength = eye.fromBufferAttribute(targets[eyes], i).lengthSq()
+      if (strength <= 1e-12)
+        continue
+      const shared = lid.fromBufferAttribute(targets[close.index], i).lengthSq() > 1e-12
+      if (!shared && speech.some(bind => targets[bind.index] && delta.fromBufferAttribute(targets[bind.index], i).lengthSq() > 1e-12))
+        return
+      // Most of the movement must match the smile within ten micrometres
+      // on vertices that the blink also moves, in the direction of closure.
+      if (shared && delta.fromBufferAttribute(targets[index], i).distanceToSquared(eye) <= 1e-10)
+        matched += strength
+      else
+        other += strength
+      direction += eye.dot(lid)
+    }
+  }
+  if (!(matched > other) || !(direction > 0))
+    return
+
+  const local = new VRMExpressionMorphTargetBind({ primitives, index: eyes, weight })
+  const correction = {
+    applyWeight: (value: number) => local.applyWeight(-value * blink.outputWeight),
+    clearAppliedWeight: () => local.clearAppliedWeight(),
+  }
+  let attached = false
+  return (running: boolean) => {
+    const active = running && blink.outputWeight > 0 && smile.outputWeight > 0
+    if (attached === active)
+      return
+    attached = active
+    if (active) {
+      smile.addBind(correction)
+    }
+    else {
+      correction.clearAppliedWeight()
+      smile.deleteBind(correction)
+    }
+  }
+}
+
+/**
  * A mixer can skip a held value after speech clears it. Sample the approved
  * linear tracks at the current action time. Speech owns vowels through pauses.
  */
@@ -108,6 +194,7 @@ export function createListeningFace(manager: VRMExpressionManager | null | undef
 
   const vowels = manager.mouthExpressionNames.flatMap(name => manager.getExpression(name)?.binds ?? [])
     .filter((bind): bind is VRMExpressionMorphTargetBind => bind instanceof VRMExpressionMorphTargetBind && bind.weight > 0)
+  const protectBlink = localSmile(manager, animation, vowels)
   const channels = tracks.map(([name, track]) => {
     const expression = manager.getExpression(name)
     if (!expression?.binds.some(bind => !(bind instanceof VRMExpressionMorphTargetBind)
@@ -140,8 +227,10 @@ export function createListeningFace(manager: VRMExpressionManager | null | undef
         // the phrase so the eyes do not pulse with the speaker's volume.
         manager.setValue(name, speaking && controlsMouth && !isolate ? 0 : curve.evaluate(action.time)[0])
       }
+      protectBlink?.(running)
     },
     dispose() {
+      protectBlink?.(false)
       for (const channel of channels)
         channel.isolate?.(false)
     },
