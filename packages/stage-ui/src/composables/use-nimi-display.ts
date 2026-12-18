@@ -16,7 +16,8 @@ type Visibility = Extract<Parameters<Receiver['receive']>[0]['action'], 'visible
 
 /** Only the desktop stage owns the display. Secondary chat windows follow its partner binding. */
 export interface DesktopStage {
-  recall: () => Promise<void>
+  /** Only a stage that the user hid can return an action to hide it again after release. */
+  recall: () => Promise<void | (() => Promise<void>)>
   visible: () => boolean
   mounted: () => boolean
   muted: () => boolean
@@ -103,6 +104,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
     const { signal } = lifetime
     let active: Delivery | undefined
     let mountedBinding = ''
+    let restoreHidden: (() => Promise<void>) | undefined
     let audio: AbortController | undefined
     let appearance: AbortController | undefined
     let timer: ReturnType<typeof setTimeout>
@@ -159,12 +161,19 @@ export function useNimiDisplay(desktop: DesktopStage) {
 
     function release() {
       const displayId = active?.displayId
+      restoreHidden = undefined
       if (binding.value === mountedBinding)
         binding.value = ''
       replaceModel()
       mountedBinding = ''
       if (displayId)
         void confirmStop(displayId)
+    }
+
+    async function recallStage() {
+      const restore = await desktop.recall()
+      if (restore && !signal.aborted && binding.value === mountedBinding)
+        restoreHidden = restore
     }
 
     async function observe(display: Delivery) {
@@ -262,7 +271,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
         if (old && old.displayId !== displayId)
           void confirmStop(old.displayId)
         signal.throwIfAborted()
-        await desktop.recall()
+        await recallStage()
         if ((motion || format === 'glb') && !signal.aborted)
           void observe(next).catch(report)
       }
@@ -371,7 +380,13 @@ export function useNimiDisplay(desktop: DesktopStage) {
           await prepare(response)
         }
         else if (active && (response.state !== 'active' || response.displayId !== active.displayId || response.agentHandle !== active.agentHandle || binding.value !== mountedBinding)) {
+          const hide = response.state === 'released' && response.displayId === active.displayId
+            && binding.value === mountedBinding && desktop.visible()
+            ? restoreHidden
+            : undefined
           release()
+          if (hide)
+            await hide().catch(report)
         }
         else if (active) {
           playback(response)
@@ -381,7 +396,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
               return
             const previous = visibility
             try {
-              await desktop.recall()
+              await recallStage()
             }
             catch (error) {
               if (current())
@@ -410,7 +425,11 @@ export function useNimiDisplay(desktop: DesktopStage) {
           timer = setTimeout(poll, 500)
       }
     }
-    const stopWatching = watch([desktop.visible, desktop.mounted, desktop.muted], () => void updateVisibility().catch(report), { flush: 'sync' })
+    const stopWatching = watch([desktop.visible, desktop.mounted, desktop.muted], ([visible]) => {
+      if (!visible)
+        restoreHidden = undefined
+      void updateVisibility().catch(report)
+    }, { flush: 'sync' })
     function stop() {
       stopWatching()
       lifetime.abort()

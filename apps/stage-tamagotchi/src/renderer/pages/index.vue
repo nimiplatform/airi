@@ -42,7 +42,7 @@ import ControlsIsland from '../components/stage-islands/controls-island/index.vu
 import ResourceStatusIsland from '../components/stage-islands/resource-status-island/index.vue'
 import WindowResizeBorder from '../components/window-resize-border.vue'
 
-import { defaultFullscreenSurface, electronAppIsWayland, electronFullscreenExit, electronFullscreenSetMode, electronMainPageMounted, electronMainWindowEnterFullscreen, electronMainWindowGetFullscreenState, electronMainWindowRecall, electronMainWindowSetFullscreenBounds, electronOpenInlay, electronOpenSettings } from '../../shared/eventa'
+import { defaultFullscreenSurface, electronAppIsWayland, electronFullscreenExit, electronFullscreenSetMode, electronMainPageMounted, electronMainWindowEnterFullscreen, electronMainWindowGetFullscreenState, electronMainWindowRecall, electronMainWindowSetFullscreenBounds, electronOpenInlay, electronOpenSettings, electronWindowClose } from '../../shared/eventa'
 import { fullscreenHostPages, fullscreenSurfaceOf } from '../components/fullscreen/surfaces'
 import { useModelSettingsRuntimeOwner } from '../composables/model-settings-runtime-owner'
 import { useChatMagnet } from '../composables/use-chat-magnet'
@@ -68,11 +68,32 @@ useScreenAmbientLight({ stageCanvas: () => widgetStageRef.value?.canvasElement()
 const stageCanvas = toRef(() => widgetStageRef.value?.canvasElement())
 const componentStateStage = ref<'pending' | 'loading' | 'mounted'>('pending')
 const stageMounted = computed(() => componentStateStage.value === 'mounted')
+const fullscreen = useFullscreenStore()
+const { phase: fullscreenPhase, active: fullscreenActive } = storeToRefs(fullscreen)
 const { stagePaused, windowLifecycle } = storeToRefs(useStageWindowLifecycleStore())
 const speechOutput = useSpeechOutputControlStore()
 const recallStage = useElectronEventaInvoke(electronMainWindowRecall)
+const dismissStage = useElectronEventaInvoke(electronWindowClose)
+// An initial invisible frame also occurs during ordinary startup. Only a
+// hide event records a window that the user put away.
+let hidden = false
+watch(windowLifecycle, ({ reason, visible, minimized }) => {
+  if (visible || minimized)
+    hidden = false
+  else if (reason === 'hide')
+    hidden = true
+}, { flush: 'sync' })
 const partnerStage = useNimiPartnerStage({
-  recall: async () => { await recallStage() },
+  recall: async () => {
+    const restore = hidden
+    await recallStage()
+    if (restore) {
+      return async () => {
+        if (!fullscreenActive.value)
+          await dismissStage()
+      }
+    }
+  },
   visible: () => windowLifecycle.value.visible && !stagePaused.value,
   mounted: () => stageMounted.value,
   muted: () => speechOutput.speechMuted || !speechOutput.speechVolume,
@@ -316,8 +337,6 @@ const modelSettingsRuntimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() =
   })
 })
 
-const fullscreen = useFullscreenStore()
-const { phase: fullscreenPhase, active: fullscreenActive } = storeToRefs(fullscreen)
 const router = useRouter()
 useFullscreenHost()
 const enterFullscreenWindow = useElectronEventaInvoke(electronMainWindowEnterFullscreen)

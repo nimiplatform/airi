@@ -34,6 +34,7 @@ const props = defineProps<{
   align: 'start' | 'end'
   /** The main window started a sign-in that has not ended. */
   signingIn: boolean
+  partnerName: string | null
 }>()
 
 const emit = defineEmits<{
@@ -88,6 +89,11 @@ const cardList = computed(() => Array.from(cards.value.entries()).map(([id, card
 const activeCardName = computed(() => cards.value.get(activeCardId.value)?.name)
 // `activateCard` also saves the choice, selects the default avatar of the character, and applies its module settings.
 async function switchCharacter(id: string) {
+  if (props.partnerName !== null) {
+    emit('action', { type: 'switch-character', characterId: id })
+    open.value = false
+    return
+  }
   if (id === activeCardId.value)
     return
   try {
@@ -99,7 +105,7 @@ async function switchCharacter(id: string) {
   }
 }
 const selectedCardId = computed({
-  get: () => activeCardId.value,
+  get: () => props.partnerName === null ? activeCardId.value : '',
   set: (id: string) => {
     void switchCharacter(id)
   },
@@ -278,13 +284,16 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     <!-- Character -->
     <DropdownMenuSub>
       <DropdownMenuSubTrigger data-testid="controls-island-character" :class="menuItemClasses">
-        <span :class="['flex-1']">{{ t('tamagotchi.stage.controls-island.character') }}</span>
-        <span :class="['max-w-24 truncate text-xs opacity-60']">{{ activeCardName }}</span>
+        <span :class="['flex-1']">{{ props.partnerName === null ? t('tamagotchi.stage.controls-island.character') : t('tamagotchi.stage.controls-island.partner') }}</span>
+        <span :class="['max-w-24 truncate text-xs opacity-60']">{{ props.partnerName ?? activeCardName }}</span>
         <span aria-hidden="true" :class="['i-mingcute:right-line size-4 shrink-0 opacity-60']" />
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
         <DropdownMenuSubContent :side-offset="6" :collision-padding="8" :class="subMenuClasses">
           <span ref="characterSurfaceAnchor" aria-hidden="true" :class="['hidden']" />
+          <p v-if="props.partnerName !== null" :class="['max-w-56 px-2 py-1 text-xs opacity-80']">
+            {{ t('tamagotchi.stage.controls-island.leave-partner') }}
+          </p>
           <DropdownMenuRadioGroup v-model="selectedCardId">
             <MenuRadioItem v-for="card in cardList" :key="card.id" :value="card.id">
               <span :class="['truncate']">{{ card.name }}</span>
@@ -298,9 +307,9 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
       </DropdownMenuPortal>
     </DropdownMenuSub>
     <MenuSwitchItem v-model="characterVoice" data-testid="controls-island-character-voice">
-      {{ t('tamagotchi.stage.controls-island.character-voice') }}
+      {{ props.partnerName === null ? t('tamagotchi.stage.controls-island.character-voice') : t('tamagotchi.stage.controls-island.stage-voice') }}
     </MenuSwitchItem>
-    <MenuItem data-testid="controls-island-hearing-controls" @select="emit('action', 'open-hearing')">
+    <MenuItem v-if="props.partnerName === null" data-testid="controls-island-hearing-controls" @select="emit('action', 'open-hearing')">
       {{ t('tamagotchi.stage.controls-island.microphone-settings') }}
     </MenuItem>
     <MenuSeparator />

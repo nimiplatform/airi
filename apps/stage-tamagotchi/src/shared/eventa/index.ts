@@ -157,6 +157,8 @@ export interface ControlsMenuRequest {
   align: 'start' | 'end'
   /** The main window started a sign-in that has not ended. The sign-in row shows it and takes no selection. */
   signingIn: boolean
+  /** The menu receives the stage label alone. A null label keeps the AIRI character menu. */
+  partnerName: string | null
 }
 /**
  * What the main window does after the menu closes. The menu window cannot do these itself.
@@ -164,8 +166,9 @@ export interface ControlsMenuRequest {
  * - `sign-in`: starts a sign-in. The main window owns sign-in, and the token callback returns to it.
  * - `open-hearing`: opens Hearing controls, which the microphone button opens too.
  * - `center-main-window`: moves the main window to the center of its display.
+ * - `switch-character`: leave the same displayed partner for an AIRI character.
  */
-export type ControlsMenuAction = 'sign-in' | 'open-hearing' | 'center-main-window'
+export type ControlsMenuAction = 'sign-in' | 'open-hearing' | 'center-main-window' | { type: 'switch-character', characterId: string }
 /**
  * Opens the app menu in a window of its own, so the menu can extend past the main window. The main window sends it.
  * Resolves when the menu closes, with the action that the user chose, or `undefined`. Rejects when the menu window

@@ -48,6 +48,62 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it.each(['released', 'unrelated', 'user picked a character', 'user reopened', 'already visible'])('restores a hidden stage only for the matching release (%s)', async (reason) => {
+    const visible = ref(reason === 'already visible')
+    const hide = vi.fn(async () => {
+      visible.value = false
+    })
+    let active = false
+    const receive = vi.fn(async ({ action, displayId }) => {
+      if (action === 'poll' && active)
+        return { state: 'released', displayId: reason === 'unrelated' ? 'another-display' : displayId }
+      if (action === 'activate')
+        active = true
+      if (action === 'release')
+        return { state: 'released', displayId }
+      return {
+        state: active ? 'active' : 'prepare',
+        displayId: 'original',
+        revision: '9',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const report = vi.fn()
+    effects.run(() => useNimiPartnerStage({
+      recall: async () => {
+        if (!visible.value) {
+          visible.value = true
+          return hide
+        }
+      },
+      visible: () => visible.value,
+      mounted: () => true,
+      muted: () => true,
+      report,
+    }))
+    try {
+      await vi.waitFor(() => expect(receive).toHaveBeenCalledWith({ action: 'muted', displayId: 'original' }))
+      if (reason === 'user picked a character')
+        useNimiPartnersStore().binding = ''
+      if (reason === 'user reopened') {
+        visible.value = false
+        visible.value = true
+      }
+      await vi.waitFor(() => expect(receive).toHaveBeenCalledWith({ action: 'release', displayId: 'original' }), { timeout: 2000 })
+      expect(hide).toHaveBeenCalledTimes(reason === 'released' ? 1 : 0)
+      expect(visible.value).toBe(reason !== 'released')
+      expect(report).not.toHaveBeenCalled()
+    }
+    finally {
+      session.abort()
+    }
+  })
+
   it.each(['playing', 'muted', 'hidden', 'hidden and muted', 'unmounted', 'failed', 'switched', 'closed'])('recalls the current window without a new handoff (%s)', async (outcome) => {
     const visible = ref(!outcome.startsWith('hidden'))
     const muted = outcome.endsWith('muted')

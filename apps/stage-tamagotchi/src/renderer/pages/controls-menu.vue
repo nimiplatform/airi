@@ -30,6 +30,13 @@ const reportNotificationsRead = useElectronEventaInvoke(electronControlsMenuNoti
 const reportMounted = useElectronEventaInvoke(electronControlsMenuPageMounted)
 const setIgnoreMouseEvents = useElectronEventaInvoke(electron.window.setIgnoreMouseEvents)
 
+function finishMenu() {
+  if (open.value)
+    return
+  request.value = undefined
+  void reportClosed(action)
+}
+
 // The main process shows the window after this resolves, so the first frame already holds the open menu.
 onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronControlsMenuShow, async (next) => {
   request.value = next
@@ -67,9 +74,10 @@ const anchorStyle = computed(() => {
     :side="request.side"
     :align="request.align"
     :signing-in="request.signingIn"
+    :partner-name="request.partnerName"
     @action="chooseAction"
     @notifications-read="reportNotificationsRead"
-    @closed="reportClosed(action)"
+    @closed="finishMenu"
   >
     <template #trigger>
       <span aria-hidden="true" data-testid="controls-menu-anchor" :class="['fixed']" :style="anchorStyle" />

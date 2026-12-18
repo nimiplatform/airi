@@ -53,6 +53,9 @@ docs:
   'logout': 退出登录
   'more': 更多
   'character': 角色
+  'partner': Nimi 伙伴
+  'leave-partner': 选择角色后，AIRI 将停止显示这位伙伴。
+  'stage-voice': 本机 AIRI 播报
   'manage-characters': 管理角色…
   'character-voice': 角色声音
   'microphone-settings': 麦克风设置…

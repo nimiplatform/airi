@@ -1,8 +1,12 @@
 import type { NimiShellElement } from '@nimiplatform/app-shell'
 
+import type { ControlsMenuAction, ControlsMenuRequest } from '../../../../shared/eventa'
+
 import en from '@proj-airi/i18n/locales/en'
 
 import { bindNimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,13 +22,14 @@ import { controlsIslandPlacementKey } from './use-controls-island-placement'
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 
+const openMenu = vi.hoisted(() => vi.fn<(input: ControlsMenuRequest) => Promise<ControlsMenuAction | undefined>>())
+
 vi.mock('@proj-airi/electron-vueuse', async () => {
   const { electronControlsMenuOpen } = await import('../../../../shared/eventa')
   return {
     useElectronEventaContext: () => ref({ on: vi.fn(() => vi.fn()), emit: vi.fn() }),
-    // The menu window answers the open request with the item that the user chose: here, Microphone settings.
     useElectronEventaInvoke: (event: unknown) => event === electronControlsMenuOpen
-      ? vi.fn().mockResolvedValue('open-hearing')
+      ? openMenu
       : vi.fn().mockResolvedValue(false),
     useElectronMouseInElement: () => ({ isOutside: ref(false) }),
   }
@@ -73,10 +78,11 @@ function mountControlsIsland(options: { transitions?: boolean } = {}) {
   // The Island only asks the device store. The store owns the browser permission request, which a test cannot answer.
   const askPermission = vi.spyOn(device, 'askPermission')
 
-  return { screen, device, askPermission }
+  return { screen, device, askPermission, pinia }
 }
 
 beforeEach(async () => {
+  openMenu.mockReset().mockResolvedValue('open-hearing')
   localStorage.clear()
   await page.viewport(1100, 850)
 })
@@ -89,6 +95,69 @@ afterEach(() => {
 })
 
 describe('controls Island Nimi Center', () => {
+  it('sends only the partner name and leaves the partner for a valid local character', async ({ onTestFinished }) => {
+    const reply = Promise.withResolvers<ControlsMenuAction>()
+    const scope = {
+      signal: new AbortController().signal,
+      features: { localAgents: true, modelSettings: false },
+      client: { agents: { listReferences: async () => ['West', 'East'].map(name => ({
+        displayName: name,
+        agentBinding: `binding-${name}`,
+        agentHandle: `handle-${name}`,
+        avatarUrl: null,
+      })) } },
+    }
+    const shell = document.createElement('nimi-shell') as NimiShellElement
+    Object.assign(shell, { session: {}, snapshot: { runtime: { status: 'connected', scope } } })
+    onTestFinished(bindNimiShell(shell))
+    const { screen, pinia } = mountControlsIsland()
+    const partners = useNimiPartnersStore(pinia)
+    const more = screen.getByTestId('controls-island-more')
+    await vi.waitFor(() => expect(partners.state?.references).toHaveLength(2))
+    partners.binding = 'binding-West'
+    openMenu.mockReturnValueOnce(reply.promise)
+    await more.click()
+    expect(openMenu.mock.calls[0][0]).toEqual({
+      anchor: expect.any(Object),
+      align: 'end',
+      side: 'left',
+      signingIn: false,
+      partnerName: 'West',
+    })
+
+    const cards = useAiriCardStore(pinia)
+    cards.cards.set('default', cards.builtInCard)
+    cards.activeCardId = 'default'
+    partners.binding = 'binding-East'
+    const action = { type: 'switch-character', characterId: 'default' } as const
+    reply.resolve(action)
+    await vi.waitFor(() => expect(more.element().getAttribute('aria-expanded')).toBe('false'))
+    expect(partners.binding).toBe('binding-East')
+
+    openMenu.mockResolvedValueOnce({ ...action, characterId: 'deleted' })
+    await more.click()
+    expect(openMenu.mock.calls[1][0].partnerName).toBe('East')
+    expect(partners.binding).toBe('binding-East')
+
+    openMenu.mockResolvedValueOnce(action)
+    await more.click()
+    await vi.waitFor(() => expect(partners.binding).toBe(''))
+    expect(partners.partnerMode).toBe(false)
+    expect(cards.activeCardId).toBe('default')
+
+    partners.binding = 'binding-East'
+    cards.cards.set('north', { ...cards.builtInCard, name: 'North' })
+    openMenu.mockResolvedValueOnce({ ...action, characterId: 'north' })
+    await more.click()
+    await vi.waitFor(() => expect(partners.binding).toBe(''))
+    expect(cards.activeCardId).toBe('north')
+    expect(partners.selected).toBeUndefined()
+
+    openMenu.mockResolvedValueOnce(undefined)
+    await more.click()
+    expect(openMenu.mock.calls.at(-1)?.[0].partnerName).toBeNull()
+  })
+
   it('moves the shell action to the dock and restores it when the stage is covered', async ({ onTestFinished }) => {
     const openCenter = vi.fn()
     const scope = { signal: new AbortController().signal, features: { modelSettings: true, localAgents: false, agentManagement: false } }

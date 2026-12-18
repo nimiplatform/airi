@@ -10,6 +10,8 @@ Open the character selector to change the character or import your own model. Us
 
 ## Nimi partners
 
+Open More to see who is on stage. The speech switch controls AIRI on this device. Choosing an AIRI character there ends the partner display.
+
 If AIRI already shows your partner, bring back the same window from Home. AIRI keeps the model and your mute setting.
 
 A paired VRMA can include a smile or an open mouth. During speech, the voice controls the lips. AIRI keeps eye and brow movement when the model can separate it from the mouth. Otherwise a conflicting expression pauses until speech ends.

@@ -9,6 +9,7 @@ import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { isNimiSession } from '@proj-airi/stage-ui/libs/nimi-session'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useNimiPartnersStore } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { Badge, Dock, DockButton, dockEdgeItemClasses, dockItemClasses, Tooltip } from '@proj-airi/ui'
@@ -16,6 +17,7 @@ import { useFocusWithin, useMouseInElement, useMousePressed } from '@vueuse/core
 import { storeToRefs } from 'pinia'
 import { computed, inject, onScopeDispose, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import NimiCenterDockButton from '../../nimi-center-dock-button.vue'
 import StatusIsland from '../status-island/index.vue'
@@ -54,6 +56,7 @@ const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
 const partners = useNimiPartnersStore()
+const cards = useAiriCardStore()
 const placement = useControlsIslandPlacement()
 const { isLeft, isTop, motionPhase } = placement
 
@@ -91,6 +94,8 @@ async function openAppMenu() {
     return
 
   const { x, y, width, height } = button.getBoundingClientRect()
+  const binding = partners.partnerMode ? partners.binding : undefined
+  const scope = partners.scope
   menuOpen.value = true
   // The request answers when the menu closes, with the item that this window carries out.
   let action: ControlsMenuAction | undefined
@@ -100,6 +105,7 @@ async function openAppMenu() {
       side: isLeft.value ? 'right' : 'left',
       align: isTop.value ? 'start' : 'end',
       signingIn: accountSignIn?.signingIn.value ?? false,
+      partnerName: binding ? partners.selected?.displayName || '' : null,
     })
   }
   catch (error) {
@@ -109,12 +115,34 @@ async function openAppMenu() {
     menuOpen.value = false
   }
 
+  if (action && typeof action === 'object' && action.type === 'switch-character') {
+    const { characterId } = action
+    // A menu can close after Home has already put a different partner on stage.
+    const current = () => binding && partners.partnerMode && partners.binding === binding && scope === partners.scope && !scope?.signal.aborted
+    if (!current())
+      return
+    try {
+      if (!cards.getCard(characterId) || (cards.activeCardId !== characterId && !await cards.activateCard(characterId))) {
+        if (current())
+          toast.error(t('stage.character-switcher.failed'))
+        return
+      }
+      if (current() && cards.activeCardId === characterId)
+        partners.binding = ''
+    }
+    catch {
+      if (current())
+        toast.error(t('stage.character-switcher.failed'))
+    }
+    return
+  }
   switch (action) {
     case 'sign-in':
       accountSignIn?.signIn()
       break
     case 'open-hearing':
-      openHearing()
+      if (!partners.partnerMode)
+        openHearing()
       break
     case 'center-main-window':
       centerMainWindow().catch(console.error)

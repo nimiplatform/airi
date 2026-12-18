@@ -53,6 +53,9 @@ docs:
   'logout': Sign out
   'more': More
   'character': Character
+  'partner': Nimi partner
+  'leave-partner': Choose a character to stop showing this partner in AIRI.
+  'stage-voice': AIRI speech on this device
   'manage-characters': Manage characters…
   'character-voice': Character voice
   'microphone-settings': Microphone settings…

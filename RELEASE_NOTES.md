@@ -1,5 +1,11 @@
 # AIRI for Nimi
 
+## 0.15.19
+
+### Desktop partners
+
+The More menu shows the Nimi partner on stage. Its speech switch controls AIRI on this device. Choose an AIRI character to leave the partner and return to character chat.
+
 ## 0.15.18
 
 ### Desktop partners
