@@ -26,6 +26,7 @@ import { findDominantDisplayArea } from '../../shared/utils/electron/display'
 import { onAppBeforeQuit } from '../libs/bootkit/lifecycle'
 import { shouldOpenDevTools } from '../libs/electron/devtools'
 import { showWindow } from '../libs/electron/focus'
+import { observeTrayMenu } from '../windows/main/activation'
 import { Animator } from '../windows/shared/animator'
 import { AppIconVisibility } from '../windows/shared/app-icon'
 import { computeResizedBoundsAnchoredToDominantDisplay } from '../windows/shared/display'
@@ -250,6 +251,8 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.quit'), click: () => app.quit() },
     ])
 
+    if (isMacOS)
+      observeTrayMenu(contextMenu)
     appTray.setContextMenu(contextMenu)
   }, 50)
 

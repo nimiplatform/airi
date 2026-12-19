@@ -44,6 +44,7 @@ import { createWindowContext } from '../../libs/electron/window-context'
 import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
 import { protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, transparentWindowConfig } from '../shared'
 import { centerWindowOnDisplay, computeCenteredWindowBounds } from '../shared/display'
+import { restoreStageOnActivation } from './activation'
 import { hideOnClose } from './hide-on-close'
 import { setupMainWindowElectronInvokes } from './rpc/index.electron'
 
@@ -238,7 +239,7 @@ export async function setupMainWindow(params: {
   })
   protectPrivilegedWindowNavigation(window)
 
-  await setupMainWindowElectronInvokes({
+  const lifecycle = await setupMainWindowElectronInvokes({
     window,
     controlsMenu: params.controlsMenuWindow,
     editorWindow: params.editorWindow,
@@ -258,6 +259,8 @@ export async function setupMainWindow(params: {
     center: centerWindow,
   })
 
+  let inlayWindow: BrowserWindow | undefined
+  restoreStageOnActivation(window, lifecycle, () => inlayWindow)
   trustNimiWindow(window)
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
     // The main window page hosts the fullscreen mode, so it routes the fullscreen surfaces under its own page.
@@ -267,6 +270,7 @@ export async function setupMainWindow(params: {
   // The inlay loads once and stays shown, so the first speech does not wait for a window and a page load.
   // It is transparent and click-through until speech starts. Showing it inactive keeps focus in the main window.
   void params.inlayWindow().then((inlay) => {
+    inlayWindow = inlay
     if (!inlay.isDestroyed() && !argv.includes('--start-hidden'))
       inlay.showInactive()
   }).catch(error => console.error('Failed to prepare the inlay window', error))

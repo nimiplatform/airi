@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 
-import { powerMonitor } from 'electron'
+import { app, BrowserWindow, powerMonitor } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -12,6 +12,7 @@ import {
   electronWindowMinimize,
   electronWindowToggleMaximize,
 } from '../../../shared/eventa'
+import { observeTrayMenu, restoreStageOnActivation } from '../../windows/main/activation'
 import { createPowerMonitorService } from './powerMonitor'
 import { createWindowService } from './window'
 
@@ -21,6 +22,8 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
+  app: Object.assign(new EventEmitter(), { isActive: vi.fn(() => true) }),
+  BrowserWindow: { getAllWindows: vi.fn() },
   powerMonitor: Object.assign(new EventEmitter(), { getSystemIdleState: () => 'active' }),
 }))
 
@@ -37,9 +40,9 @@ vi.mock('@moeru/eventa', async (importOriginal) => {
   }
 })
 
-vi.mock('@proj-airi/electron-vueuse/main', () => ({
+vi.mock('@proj-airi/electron-vueuse/main', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/electron-vueuse/main')>(),
   createRendererLoop: () => ({ start: vi.fn(), stop: vi.fn() }),
-  onWindowClosed: () => () => {},
   safeClose: vi.fn(),
 }))
 
@@ -62,7 +65,8 @@ const ownSender = { raw: { ipcMainEvent: { sender: { id: 7 } } } }
 const otherSender = { raw: { ipcMainEvent: { sender: { id: 8 } } } }
 
 class FakeWindow extends EventEmitter {
-  readonly webContents = { id: 7 }
+  readonly webContents = { id: 7, isDestroyed: () => false, isCrashed: () => false, isDevToolsFocused: () => false }
+  isDestroyed = () => false
   isVisible = () => true
   isFocused = () => true
   isMinimized = () => false
@@ -100,6 +104,65 @@ describe('window controls', () => {
   beforeEach(() => {
     mocks.handlers.clear()
     mocks.platform.isMacOS = false
+  })
+
+  it.each(['hide', 'minimize'])('returns the stage on foreground activation after %s with only the voice inlay visible', async (edge) => {
+    mocks.platform.isMacOS = true
+    const { window, lifecycle } = setupService()
+    const inlay = new FakeWindow()
+    vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window, inlay] as never)
+    restoreStageOnActivation(window as never, lifecycle, () => inlay as never)
+    window.isVisible = () => false
+    window.isMinimized = () => edge === 'minimize'
+    window.emit(edge)
+    app.emit('did-become-active', {} as never)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(window.restore).toHaveBeenCalledTimes(edge === 'minimize' ? 1 : 0)
+    expect(window.showInactive).toHaveBeenCalledOnce()
+    window.emit('closed')
+    expect(app.listenerCount('did-become-active')).toBe(0)
+  })
+
+  it.each(['other window', 'opening chat', 'tray', 'devtools', 'lost focus', 'another hide', 'lock', 'suspend', 'startup', 'shown', 'closed', 'other OS'])('leaves the stage alone on activation during %s', async (edge) => {
+    mocks.platform.isMacOS = edge !== 'other OS'
+    const { window, lifecycle } = setupService()
+    const other = new FakeWindow()
+    other.isVisible = () => edge === 'other window'
+    const menu = new EventEmitter()
+    if (edge === 'startup')
+      window.isVisible = () => false
+    vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window, other] as never)
+    restoreStageOnActivation(window as never, lifecycle, () => undefined)
+    if (edge !== 'shown' && edge !== 'startup') {
+      window.isVisible = () => false
+      window.emit('hide')
+    }
+    if (edge === 'lock')
+      lifecycle.setDevicePaused(true)
+    app.emit('did-become-active', {} as never)
+    if (edge === 'opening chat')
+      other.isVisible = () => true
+    if (edge === 'devtools')
+      window.webContents.isDevToolsFocused = () => true
+    if (edge === 'lost focus')
+      vi.mocked(app.isActive).mockReturnValueOnce(false)
+    if (edge === 'tray') {
+      observeTrayMenu(menu as never)
+      menu.emit('menu-will-show')
+      menu.emit('menu-will-close')
+    }
+    if (edge === 'another hide') {
+      window.emit('show')
+      window.emit('hide')
+    }
+    if (edge === 'suspend')
+      lifecycle.setDevicePaused(true)
+    lifecycle.setDevicePaused(false)
+    if (edge === 'closed')
+      window.emit('closed')
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(window.showInactive).not.toHaveBeenCalled()
+    window.emit('closed')
   })
 
   it.each(['suspend', 'lock-screen'])('keeps the stage paused after %s until both resume and unlock', (first) => {

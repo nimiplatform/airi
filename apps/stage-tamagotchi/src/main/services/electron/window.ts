@@ -206,6 +206,9 @@ export function createWindowService(params: {
   })
 
   return {
+    get recallRevision() {
+      return devicePaused ? undefined : hideRevision
+    },
     setDevicePaused(paused: boolean) {
       if (devicePaused === paused)
         return

@@ -125,4 +125,5 @@ export async function setupMainWindowElectronInvokes(params: {
   })
   const stopControlsMenuRead = params.controlsMenu.onNotificationsRead(() => context.emit(electronMainWindowRefreshUnread, undefined))
   onWindowClosed(params.window, stopControlsMenuRead)
+  return lifecycle
 }
