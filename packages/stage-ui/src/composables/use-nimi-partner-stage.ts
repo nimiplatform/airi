@@ -92,6 +92,7 @@ export function useNimiPartnerStage(desktop?: DesktopStage) {
     ? {
         partner: selected.value,
         model: model.value,
+        ...(desktop && { visible: desktop.visible() }),
         listening: display?.listening.value,
         voice: display?.voice.value,
         readAloud: display?.readAloud.value,

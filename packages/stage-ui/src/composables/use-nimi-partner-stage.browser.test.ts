@@ -301,6 +301,7 @@ describe('nimi partner stage', () => {
     try {
       const initial = !visible.value ? 'hidden' : muted ? 'muted' : 'visible'
       await vi.waitFor(() => expect(actions).toEqual(['read', 'activate', initial]))
+      expect(stage.value?.visible).toBe(visible.value)
       if (outcome === 'playing' || outcome === 'failed')
         await vi.waitFor(() => expect(stage.value?.voice).toBeDefined(), { timeout: 2000 })
       const original = stage.value?.model
@@ -330,6 +331,7 @@ describe('nimi partner stage', () => {
         expect(report).not.toHaveBeenCalled()
       }
       expect(stage.value?.model).toBe(original)
+      expect(stage.value?.visible).toBe(visible.value)
       expect(stage.value?.voice).toBe(speech)
       expect(speech?.signal.aborted).not.toBe(true)
       expect(stage.value?.partner?.agentHandle).toBe('handle-west')

@@ -1,8 +1,8 @@
-import type { AnimationAction, AnimationClip, Group } from 'three'
+import type { AnimationAction, AnimationClip, BufferAttribute, Group, InterleavedBufferAttribute } from 'three'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
 import { VRMUtils } from '@pixiv/three-vrm'
-import { AnimationMixer, Box3, LoopOnce, MathUtils, Mesh, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three'
+import { AnimationMixer, Box3, InterpolateLinear, LoopOnce, MathUtils, Mesh, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three'
 
 import { useVRMLoader } from './vrm/loader'
 
@@ -33,13 +33,93 @@ function requireEmbeddedResources(bytes: ArrayBuffer) {
   }
 }
 
-function listeningClip(body: Group, clips: AnimationClip[]) {
+// An external file can use the name Idle for another performance. Loop only
+// a neutral-to-neutral morph animation that leaves the speech controls alone.
+function idleClip(clips: AnimationClip[], layers: Map<string, Mesh>) {
+  const matches = clips.filter(clip => clip.name === 'Idle')
+  const idle = matches[0]
+  if (matches.length !== 1 || !idle?.validate() || !Number.isFinite(idle.duration) || idle.duration <= 0)
+    return
+
+  const seen = new Set<string>()
+  let moves = false
+  for (const track of idle.tracks) {
+    const layer = layers.get(track.name)
+    const rest = layer?.morphTargetInfluences
+    if (!rest || seen.has(track.name) || track.getInterpolation() !== InterpolateLinear
+      || track.getValueSize() !== rest.length || track.times[0] !== 0
+      || !track.times.every((time, index) => Number.isFinite(time) && (!index || time > track.times[index - 1]))) {
+      return
+    }
+    seen.add(track.name)
+    const shapes = layer.morphTargetDictionary
+    const last = track.values.length - rest.length
+    for (let i = 0; i < track.values.length; i++) {
+      const channel = i % rest.length
+      const weight = track.values[i]
+      // The file stores rest weights in JSON and the action samples as Float32.
+      if (weight === Math.fround(rest[channel]))
+        continue
+      if (!Number.isFinite(weight) || i < rest.length || i >= last || channel === shapes?.jawOpen || channel === shapes?.mouthClose)
+        return
+      moves = true
+    }
+  }
+  return moves ? idle : undefined
+}
+
+// A rest pose can crop a raised sleeve. The full shape library can also
+// shrink the character when the clip uses only part of a large movement.
+function motionBounds(body: Group, layers: Map<string, Mesh>, clips: AnimationClip[]) {
+  const bounds = new Box3().setFromObject(body, true)
+  const point = new Vector3()
+  const pose = new Box3()
+  const zero = new Vector3()
+  function extent(attribute: BufferAttribute | InterleavedBufferAttribute) {
+    const box = new Box3()
+    for (let i = 0; i < attribute.count; i++)
+      box.expandByPoint(point.fromBufferAttribute(attribute, i))
+    return box
+  }
+
+  for (const track of clips.flatMap(clip => clip.tracks)) {
+    const layer = layers.get(track.name)
+    const shapes = layer?.geometry.morphAttributes.position
+    if (!layer || !shapes?.length || !layer.geometry.morphTargetsRelative || track.getValueSize() !== shapes.length)
+      continue
+    const base = extent(layer.geometry.attributes.position)
+    const shifts = shapes.map(extent)
+    const names = layer.morphTargetDictionary
+    // Linear weights reach their extremes at keys. Add the displacements
+    // to the body once, even when several shapes move a layer together.
+    for (let key = 0; key < track.values.length; key += shifts.length) {
+      pose.copy(base)
+      for (let i = 0; i < shifts.length; i++) {
+        const delta = shifts[i]
+        let weight = track.values[key + i]
+        if (i === names?.jawOpen || i === names?.mouthClose) {
+          // Speech can use the full jaw range at any point in the clip.
+          delta.expandByPoint(zero)
+          weight = Math.max(1, weight)
+        }
+        if (weight) {
+          pose.min.addScaledVector(weight > 0 ? delta.min : delta.max, weight)
+          pose.max.addScaledVector(weight > 0 ? delta.max : delta.min, weight)
+        }
+      }
+      bounds.union(pose.applyMatrix4(layer.matrixWorld))
+    }
+  }
+  return bounds
+}
+
+function performanceClips(body: Group, clips: AnimationClip[]) {
   const candidates = clips.filter(clip => clip.name === 'Listening')
   const clip = candidates[0]
   if (candidates.length !== 1 || !clip || !clip.validate() || !Number.isFinite(clip.duration) || clip.duration <= 0)
     throw new Error('The GLB needs one playable Listening animation.')
 
-  const tracks = new Set<string>()
+  const layers = new Map<string, Mesh>()
   body.traverseVisible((mesh) => {
     if (!(mesh instanceof Mesh))
       return
@@ -47,13 +127,14 @@ function listeningClip(body: Group, clips: AnimationClip[]) {
     if (!mesh.geometry.attributes.uv || materials.some(material => !material.map?.image))
       throw new Error('A GLB layer is missing a texture or UV mapping.')
     if (mesh.geometry.morphAttributes.position?.length)
-      tracks.add(`${mesh.name || mesh.uuid}.morphTargetInfluences`)
+      layers.set(`${mesh.name || mesh.uuid}.morphTargetInfluences`, mesh)
   })
-  if (!clip.tracks.some(track => tracks.has(track.name) && track.times.length > 1
+  if (!clip.tracks.some(track => layers.has(track.name) && track.times.length > 1
     && track.values.some((sample, index) => sample !== track.values[index % track.getValueSize()]))) {
     throw new Error('Listening does not animate a visible layer.')
   }
-  return clip
+  const idle = idleClip(clips, layers)
+  return { listening: clip, idle, bounds: motionBounds(body, layers, idle ? [clip, idle] : [clip]) }
 }
 
 interface MouthTarget {
@@ -123,14 +204,16 @@ export class LayeredGltf {
   private readonly renderer = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
   private readonly size: Vector3
   private readonly action: AnimationAction
+  private readonly idle?: AnimationAction
+  private state: 'ready' | 'paused' | 'disposed' = 'ready'
   private readonly hasClosedLips: boolean
   private previousFrameMs?: number
   private frame?: number
   private speech?: () => number
 
-  constructor(body: Group, clip: AnimationClip, private readonly mouth: MouthTarget[]) {
+  constructor(body: Group, clips: ReturnType<typeof performanceClips>, private readonly mouth: MouthTarget[]) {
     this.hasClosedLips = mouth.some(target => target.close)
-    const bounds = new Box3().setFromObject(body, true)
+    const { bounds } = clips
     this.size = bounds.getSize(new Vector3())
     const camera = this.camera
     bounds.getCenter(camera.position)
@@ -138,7 +221,10 @@ export class LayeredGltf {
     camera.near = 0.01
     camera.far = this.size.z * 2 + 2
     this.scene.add(body)
-    this.action = new AnimationMixer(body).clipAction(clip).setLoop(LoopOnce, 1)
+    const mixer = new AnimationMixer(body)
+    this.action = mixer.clipAction(clips.listening).setLoop(LoopOnce, 1)
+    if (clips.idle)
+      this.idle = mixer.clipAction(clips.idle)
   }
 
   get canvas() {
@@ -146,11 +232,11 @@ export class LayeredGltf {
   }
 
   resize(width: number, height: number, scale: number) {
-    if (!width || !height)
+    if (!width || !height || this.state === 'disposed')
       return
     this.renderer.setPixelRatio(scale)
     this.renderer.setSize(width, height, false)
-    // Fit the neutral silhouette with room on each edge for the sleeve motion.
+    // Leave room around the animated silhouette.
     const halfHeight = Math.max(this.size.y, this.size.x * height / width) * 0.54
     this.camera.top = halfHeight
     this.camera.bottom = -halfHeight
@@ -161,13 +247,36 @@ export class LayeredGltf {
   }
 
   play() {
+    if (this.state !== 'ready')
+      return
     this.action.reset().play()
+    if (this.idle?.isRunning()) {
+      // Hold the current pose during the transition. A new blink cannot
+      // start across the first authored movement.
+      this.idle.paused = true
+      this.action.crossFadeFrom(this.idle, Math.min(0.1, this.action.getClip().duration / 4))
+    }
+    else {
+      this.idle?.stop()
+    }
     this.previousFrameMs = undefined
     this.schedule()
   }
 
+  /** The stage starts the loop only after the first visible resize. */
+  resume() {
+    if (this.state === 'disposed')
+      return
+    this.state = 'ready'
+    if (this.idle && !this.action.isRunning() && !this.idle.isRunning()) {
+      this.idle.play()
+      this.previousFrameMs = undefined
+      this.schedule()
+    }
+  }
+
   followSpeech(read: () => number) {
-    if (!this.mouth.length)
+    if (!this.mouth.length || this.state !== 'ready')
       return
     this.speech = read
     this.schedule()
@@ -207,34 +316,53 @@ export class LayeredGltf {
       return
     this.frame = requestAnimationFrame((frameMs) => {
       this.frame = undefined
-      if (this.action.isRunning()) {
+      const listening = this.action.isRunning()
+      if (listening || this.idle?.isRunning()) {
         const deltaSeconds = (frameMs - (this.previousFrameMs ?? frameMs)) / 1000
         this.previousFrameMs = frameMs
         this.action.getMixer().update(deltaSeconds)
-        if (!this.action.isRunning())
-          this.action.stop()
+        if (listening && !this.action.isRunning())
+          this.returnToRest()
       }
       this.draw()
-      if (this.speech || this.action.isRunning())
+      if (this.speech || this.action.isRunning() || this.idle?.isRunning())
         this.schedule()
     })
   }
 
-  private reset() {
+  private returnToRest() {
+    // The player can still own the mouth after Listening ends.
+    this.action.getMixer().stopAllAction()
+    this.idle?.play()
+    this.previousFrameMs = undefined
+  }
+
+  /** Interrupt the gesture while the stage stays visible. */
+  stop() {
+    if (!this.action.isRunning())
+      return
+    this.returnToRest()
+    this.draw()
+  }
+
+  /** Hidden and detached stages keep no frame or voice callback. */
+  pause() {
+    if (this.state !== 'ready')
+      return
+    this.state = 'paused'
     if (this.frame !== undefined)
       cancelAnimationFrame(this.frame)
     this.frame = undefined
     this.speech = undefined
-    this.action.stop()
-  }
-
-  stop() {
-    this.reset()
+    this.action.getMixer().stopAllAction()
     this.draw()
   }
 
   dispose() {
-    this.reset()
+    if (this.state === 'disposed')
+      return
+    this.pause()
+    this.state = 'disposed'
     this.action.getMixer().uncacheRoot(this.action.getRoot())
     this.canvas.remove()
     this.renderer.dispose()
@@ -249,8 +377,7 @@ export async function prepareLayeredGltf(bytes: ArrayBuffer) {
   const gltf = await useVRMLoader().parseAsync(bytes, '')
   let stage: LayeredGltf | undefined
   try {
-    const clip = listeningClip(gltf.scene, gltf.animations)
-    stage = new LayeredGltf(gltf.scene, clip, mouthTargets(gltf))
+    stage = new LayeredGltf(gltf.scene, performanceClips(gltf.scene, gltf.animations), mouthTargets(gltf))
     stage.resize(192, 256, 1)
     const gl = stage.canvas.getContext('webgl2')
     if (!gl)

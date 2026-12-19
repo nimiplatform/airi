@@ -38,9 +38,15 @@ watch([container, () => props.model], ([host, model], _, cleanup) => {
   canvas.addEventListener('pointerup', releaseCharacter)
 
   const resize = () => {
-    if (!host.clientWidth || !host.clientHeight)
+    if (!host.clientWidth || !host.clientHeight) {
+      model.pause()
       return
+    }
     model.resize(host.clientWidth, host.clientHeight, Math.min(window.devicePixelRatio, 2))
+    if (props.paused)
+      model.pause()
+    else
+      model.resume()
     state.value = 'mounted'
   }
   const observer = new ResizeObserver(resize)
@@ -48,6 +54,7 @@ watch([container, () => props.model], ([host, model], _, cleanup) => {
   resize()
   cleanup(() => {
     observer.disconnect()
+    model.pause()
     canvas.removeEventListener('pointerdown', pressCharacter)
     canvas.removeEventListener('pointerup', releaseCharacter)
     canvas.remove()
@@ -62,8 +69,13 @@ watch(() => props.listeningEvent, (event) => {
 })
 
 watch(() => props.paused, (paused) => {
-  if (paused)
-    props.model.stop()
+  if (paused) {
+    press = undefined
+    props.model.pause()
+  }
+  else if (container.value?.clientWidth && container.value.clientHeight) {
+    props.model.resume()
+  }
 })
 
 defineExpose({

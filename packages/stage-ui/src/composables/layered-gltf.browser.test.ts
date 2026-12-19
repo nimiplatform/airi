@@ -11,9 +11,13 @@ async function artwork(options: {
   targets?: string[]
   emptySecond?: boolean
   short?: boolean
+  shift?: number
+  travel?: number
+  idle?: 'breathing' | 'speech' | 'offset' | 'step' | 'duplicate'
 } = {}) {
   const pair = options.targets?.length === 2
   const duration = options.short ? 0.05 : 1
+  const shift = options.shift ?? 0.8
   const texture = document.createElement('canvas')
   texture.width = texture.height = 2
   texture.getContext('2d')!.fillRect(0, 0, 2, 2)
@@ -21,10 +25,11 @@ async function artwork(options: {
   const arrays = [
     new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]),
     new Float32Array([0, 0, 1, 0, 0.5, 1]),
-    new Float32Array([0, 0, 0, 0, 0, 0, 0.8, 0, 0]),
+    new Float32Array([0, 0, 0, 0, 0, 0, shift, 0, 0]),
     new Float32Array([0, duration * 0.5, duration]),
-    new Float32Array(pair ? [0.7, 0, 0.7, 0, 0, 1] : [0, options.staticMotion ? 0 : 1, 0]),
+    new Float32Array(pair ? [0.7, 0, 0.7, 0, 0, 1] : [0, options.staticMotion ? 0 : options.travel ?? 1, 0]),
     new Float32Array([0, 0, 0, 0, 0, 0, 0, options.emptySecond ? 0 : -0.5, 0]),
+    new Float32Array([0, 1, options.idle === 'speech' ? 1 : 0, 0, 0, options.idle === 'offset' ? 0.5 : 1]),
     new Uint8Array(await image.arrayBuffer()),
   ]
   let length = 0
@@ -33,6 +38,11 @@ async function artwork(options: {
     length += byteLength
     return { buffer: 0, byteOffset, byteLength }
   })
+  const idle = {
+    name: 'Idle',
+    channels: [{ sampler: 0, target: { node: 0, path: 'weights' } }],
+    samplers: [{ input: 3, output: 6, interpolation: options.idle === 'step' ? 'STEP' : 'LINEAR' }],
+  }
   const json = new TextEncoder().encode(JSON.stringify({
     asset: { version: '2.0' },
     scene: 0,
@@ -45,19 +55,20 @@ async function artwork(options: {
     }],
     materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
     textures: [{ source: 0 }],
-    images: [options.externalImage ? { uri: 'layer.png' } : { bufferView: 6, mimeType: 'image/png' }],
+    images: [options.externalImage ? { uri: 'layer.png' } : { bufferView: 7, mimeType: 'image/png' }],
     animations: [{
       name: options.name ?? 'Listening',
       channels: [{ sampler: 0, target: { node: 0, path: 'weights' } }],
       samplers: [{ input: 3, output: 4 }],
-    }],
+    }, ...options.idle ? [idle] : [], ...options.idle === 'duplicate' ? [idle] : []],
     accessors: [
       { type: 'VEC3', count: 3, min: [-1, -1, 0], max: [1, 1, 0] },
       { type: 'VEC2', count: 3 },
-      { type: 'VEC3', count: 3, min: [0, 0, 0], max: [0.8, 0, 0] },
+      { type: 'VEC3', count: 3, min: [0, 0, 0], max: [shift, 0, 0] },
       { type: 'SCALAR', count: 3, min: [0], max: [duration] },
       { type: 'SCALAR', count: pair ? 6 : 3 },
       { type: 'VEC3', count: 3, min: [0, options.emptySecond ? 0 : -0.5, 0], max: [0, 0, 0] },
+      { type: 'SCALAR', count: 6 },
     ].map((accessor, bufferView) => ({ ...accessor, bufferView, componentType: 5126 })),
     buffers: [{ byteLength: length }],
     bufferViews,
@@ -72,6 +83,22 @@ async function artwork(options: {
   return bytes
 }
 
+// The two target axes give us independent mouth and breathing measurements in the rendered frame.
+function tip(canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext('webgl2')!
+  const rgba = new Uint8Array(canvas.width * canvas.height * 4)
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+  for (let y = canvas.height - 1; y >= 0; y--) {
+    const row = rgba.subarray(y * canvas.width * 4, (y + 1) * canvas.width * 4)
+    const first = row.findIndex((alpha, i) => i % 4 === 3 && alpha > 120)
+    if (first >= 0) {
+      const last = row.findLastIndex((alpha, i) => i % 4 === 3 && alpha > 120)
+      return { x: (first + last - 6) / 8, y }
+    }
+  }
+  throw new Error('Missing triangle')
+}
+
 it('draws the animated geometry and returns to its original silhouette after interruption', async () => {
   const stage = await prepareLayeredGltf(await artwork())
   try {
@@ -80,6 +107,112 @@ it('draws the animated geometry and returns to its original silhouette after int
     await vi.waitFor(() => expect(stage.canvas.toDataURL() !== before).toBe(true))
     stage.stop()
     expect(stage.canvas.toDataURL() === before).toBe(true)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it('loops only on a visible stage, listens once and breathes again after an interruption or a natural finish', async () => {
+  const stage = await prepareLayeredGltf(await artwork({ targets: ['jawOpen', 'breath'], idle: 'breathing' }))
+  const at = () => tip(stage.canvas)
+  const rest = at()
+  const lifted = () => vi.waitFor(() => expect(at().y).toBeGreaterThan(rest.y + 12), { timeout: 2000 })
+  const listening = () => vi.waitFor(() => expect(at().x).toBeGreaterThan(rest.x + 15))
+  try {
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(at()).toEqual(rest)
+    stage.resume()
+    await lifted()
+    // An antialiased tip can cover one or two pixels in the top scanline.
+    expect(Math.abs(at().x - rest.x)).toBeLessThanOrEqual(0.5)
+    await vi.waitFor(() => expect(at().y).toBeLessThan(rest.y + 6), { timeout: 2000 })
+    await lifted()
+    stage.play()
+    await listening()
+    stage.stop()
+    expect(at()).toEqual(rest)
+    await lifted()
+    stage.play()
+    await listening()
+    await vi.waitFor(() => expect(Math.abs(at().x - rest.x)).toBeLessThan(1), { timeout: 2000 })
+    await lifted()
+    stage.pause()
+    expect(at()).toEqual(rest)
+    stage.play()
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(at()).toEqual(rest)
+    stage.resume()
+    await lifted()
+    expect(Math.abs(at().x - rest.x)).toBeLessThanOrEqual(0.5)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it('keeps a gesture wider than the rest pose inside the camera frame', async () => {
+  const stage = await prepareLayeredGltf(await artwork({ targets: ['turn', 'rise'], shift: 1.7 }))
+  try {
+    const rest = tip(stage.canvas)
+    stage.play()
+    await vi.waitFor(() => expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 20))
+    expect(tip(stage.canvas).x).toBeLessThan(stage.canvas.width - 2)
+    expect(tip(stage.canvas).y).toBeGreaterThan(rest.y)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it('frames the actual motion when the clip uses only part of a large shape', async () => {
+  const stage = await prepareLayeredGltf(await artwork({ shift: 24, travel: 0.025 }))
+  try {
+    const rest = tip(stage.canvas)
+    expect(rest.y).toBeGreaterThan(180)
+    stage.play()
+    await vi.waitFor(() => expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 12))
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it('mixes speech with breathing and releases the old voice when the stage pauses', async () => {
+  const stage = await prepareLayeredGltf(await artwork({ targets: ['jawOpen', 'breath'], idle: 'breathing' }))
+  const rest = tip(stage.canvas)
+  try {
+    const read = vi.fn(() => 0.8)
+    stage.resume()
+    const release = stage.followSpeech(read)
+    await vi.waitFor(() => expect(tip(stage.canvas).y).toBeGreaterThan(rest.y + 12))
+    expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 15)
+    stage.pause()
+    const calls = read.mock.calls.length
+    stage.resume()
+    await vi.waitFor(() => expect(tip(stage.canvas).y).toBeGreaterThan(rest.y + 12))
+    expect(read).toHaveBeenCalledTimes(calls)
+    expect(Math.abs(tip(stage.canvas).x - rest.x)).toBeLessThanOrEqual(0.5)
+    const finish = stage.followSpeech(() => 0.75)
+    release!()
+    await vi.waitFor(() => expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 15))
+    finish!()
+    expect(Math.abs(tip(stage.canvas).x - rest.x)).toBeLessThanOrEqual(0.5)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it.each(['offset', 'step', 'duplicate', 'speech'] as const)('leaves an unrelated Idle clip alone (%s) and plays Listening', async (idle) => {
+  const stage = await prepareLayeredGltf(await artwork({ targets: ['jawOpen', 'breath'], idle }))
+  try {
+    const rest = tip(stage.canvas)
+    stage.resume()
+    await new Promise(resolve => setTimeout(resolve, 650))
+    expect(tip(stage.canvas)).toEqual(rest)
+    stage.play()
+    await vi.waitFor(() => expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 15))
   }
   finally {
     stage.dispose()
@@ -201,29 +334,16 @@ it('clears the closed lip line before the jaw moves on a quiet syllable', async 
   const stage = await prepareLayeredGltf(await artwork({ targets: ['jawOpen', 'mouthClose'] }))
   try {
     const canvas = stage.canvas
-    const gl = canvas.getContext('webgl2')!
-    const tip = () => {
-      const line = new Uint8Array(canvas.width * 4)
-      for (let y = canvas.height - 1; y >= 0; y--) {
-        gl.readPixels(0, y, canvas.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, line)
-        const first = line.findIndex((alpha, i) => i % 4 === 3 && alpha > 120)
-        if (first >= 0) {
-          const last = line.findLastIndex((alpha, i) => i % 4 === 3 && alpha > 120)
-          return { x: (first + last - 6) / 8, y }
-        }
-      }
-      throw new Error('Missing mouth')
-    }
-    const closed = tip()
+    const closed = tip(canvas)
     let opening = 0.05
     stage.followSpeech(() => opening)
     stage.resize(192, 256, 1)
-    const quiet = tip()
+    const quiet = tip(canvas)
     expect(quiet.y).toBeGreaterThan(closed.y)
     expect(Math.abs(quiet.x - closed.x)).toBeLessThan(1)
     opening = 0.15
     stage.resize(192, 256, 1)
-    const speaking = tip()
+    const speaking = tip(canvas)
     expect(speaking.x).toBeGreaterThan(quiet.x + 5)
     expect(speaking.y).toBeGreaterThan(quiet.y)
   }

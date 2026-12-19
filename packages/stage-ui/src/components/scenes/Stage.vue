@@ -813,7 +813,7 @@ defineExpose({
         v-model:state="componentState"
         :model="partnerStage.model.layers"
         :listening-event="partnerStage.listening"
-        :paused="paused"
+        :paused="paused || partnerStage.visible === false"
       />
       <ThreeScene
         v-if="stageModelRenderer === 'vrm' && showStage"
