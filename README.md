@@ -274,15 +274,15 @@ Capable of
 
 This fork includes Project AIRI 0.16.0 at [0e93691](https://github.com/moeru-ai/airi/commit/0e936910fbd40db3ba55484a437a8799706cff0e). The Nimi edition focuses on character chat, speech and character interactions. Desktop uses Stage Tamagotchi's native windows.
 
-Use Node.js 24.24.0 or later in the 24.x series and pnpm 10.34.9. The root lockfile resolves the public Nimi packages.
+Use Node.js 24.24.0 or later in the 24.x series and pnpm 10.34.9. The Nimi desktop receiver needs a version of App Tools that supports `embodiment_formats`, plus the matching SDK, App Shell, Kit and native binding. The registry lock resolves App Tools 0.17.0 without that manifest support. Until compatible versions are available, follow the [local archive workflow](.agents/skills/nimi-app-lifecycle/references/upgrade-platform.md) for those packages. Run `pnpm install` after setting the local overrides and keep those workspace and lock changes local.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec nimi-app check
-pnpm exec nimi-app dev --shell electron
+pnpm dev
 ```
 
-Sign in to Nimi Home and enable Developer Mode before starting the desktop app. Use the Nimi button on the character’s toolbar to choose chat and speech models. The [AIRI guide](NIMI_APP.md) describes the character rail, voice preview and chat storage.
+Sign in to Nimi Home and enable Developer Mode before starting the desktop app. If you already have a development registration, run `pnpm exec nimi-app dev --list-registrations` and use `pnpm dev -- --resume <selector>` with the matching entry. Restart the development command after changing the bundled renderer. Use the Nimi button on the character’s toolbar to choose chat and speech models. The [AIRI guide](NIMI_APP.md) describes the character rail, voice preview and chat storage.
 
 Run `pnpm typecheck`, `pnpm i18n:check`, `pnpm lint` and `pnpm test:app` for the integration. Before the first test run, install the Chromium version that Playwright requires with `pnpm exec playwright install chromium --only-shell`. Run this command again after Playwright upgrades. The desktop development and test commands rebuild the translation catalog before use. Use `pnpm build:electron:windows` for a Windows build. The upstream Stage Web commands below develop a separate client. This fork declares a native Nimi carrier.
 
