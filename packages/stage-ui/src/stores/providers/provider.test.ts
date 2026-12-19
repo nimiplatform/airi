@@ -312,31 +312,41 @@ describe('provider store synchronization boundary', () => {
     const configStore = useProviderConfigStore()
     const openaiConfig = {
       apiKey: 'sk-old',
-      baseUrl: 'https://api.openai.com/v1/',
+      baseUrl: 'https://api.example.com/v1/',
     }
     configStore.ensureProvider('openai', 'openai', openaiConfig)
     const first = await store.getProviderInstance('openai')
+    // Sync checks connectivity and lists models even when it skips the chat check.
+    const models = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const request = new Request(input, init)
+      if (request.method !== 'GET' || request.url !== `${openaiConfig.baseUrl}models`)
+        throw new Error('Unexpected provider validation request.')
+      return Response.json({ data: [{ id: 'model-1' }] })
+    })
     let restore = stubOpenAiReplica({ ...openaiConfig })
 
     try {
       await configStore.syncProviders()
+      expect(configStore.providers.openai?.status).toBe('configured')
       expect(await store.getProviderInstance('openai')).toBe(first)
 
       restore()
       restore = stubOpenAiReplica({
         apiKey: 'sk-new',
-        baseUrl: 'https://api.openai.com/v1/',
+        baseUrl: openaiConfig.baseUrl,
       })
       await configStore.syncProviders()
 
       const second = await store.getProviderInstance('openai')
+      expect(configStore.providers.openai?.status).toBe('configured')
       expect(second).not.toBe(first)
       expect(configStore.providers.openai?.config).toEqual({
         apiKey: 'sk-new',
-        baseUrl: 'https://api.openai.com/v1/',
+        baseUrl: openaiConfig.baseUrl,
       })
     }
     finally {
+      models.mockRestore()
       restore()
     }
   })
