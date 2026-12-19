@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BasicButton, BasicTextarea } from '@proj-airi/ui'
+import { Alert, BasicButton, BasicTextarea, Button } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -69,6 +69,17 @@ function enter(event: KeyboardEvent) {
     <p v-if="chat.previousChat" role="alert" class="text-sm">
       {{ t('stage.nimi.previousChat') }}
     </p>
+    <Alert v-else-if="chat.needsChoice" tone="warning" live="polite" actions-placement="bottom">
+      {{ t('stage.nimi.deliveryUnknown') }}
+      <template #actions>
+        <Button type="button" size="sm" color="amber" variant="primary" :disabled="!chat.canRetry" :loading="chat.sending" @click="chat.retry()">
+          {{ t('stage.nimi.retryOriginal') }}
+        </Button>
+        <Button type="button" size="sm" :disabled="!chat.canSendAsNew" @click="chat.sendAsNew()">
+          {{ t('stage.nimi.sendAsNew') }}
+        </Button>
+      </template>
+    </Alert>
     <p v-else-if="failure" role="alert" class="text-sm">
       {{ failure }}
     </p>
@@ -107,7 +118,7 @@ function enter(event: KeyboardEvent) {
       <BasicButton v-else-if="chat.previousChat" type="button" size="sm" :disabled="!chat.canSendAsNew" @click="chat.sendAsNew()">
         {{ t('stage.nimi.sendAsNew') }}
       </BasicButton>
-      <button v-else type="submit" :disabled="!chat.canSend" :aria-label="t('stage.chat.actions.send')" :class="['size-10 rounded-full', 'bg-primary-500 text-white disabled:opacity-40']">
+      <button v-else-if="!chat.needsChoice" type="submit" :disabled="!chat.canSend" :aria-label="t('stage.chat.actions.send')" :class="['size-10 rounded-full', 'bg-primary-500 text-white disabled:opacity-40']">
         <span class="i-mingcute:arrow-up-line inline-block size-5" />
       </button>
     </form>

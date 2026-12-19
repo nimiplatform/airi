@@ -481,6 +481,8 @@ nimi:
   partnerLabel: '{name} · Nimi 伙伴'
   partnerMessage: 和这位伙伴聊点什么…
   previousChat: 对话已切换。请先核对上一段对话里是否已有这条消息，避免重复发送和计费。
+  deliveryUnknown: 还不能确认上一条消息是否送达。作为新消息发送可能会重复发送和计费。
+  retryOriginal: 重试上一条
   sendAsNew: 作为新消息发送
   partnerNeedsModel: 这位伙伴还没有可用的文本模型。
   managePartner: 管理这位伙伴

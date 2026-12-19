@@ -486,6 +486,8 @@ nimi:
   partnerLabel: '{name} · Nimi partner'
   partnerMessage: Message your partner
   previousChat: The chat changed. Check the previous chat for this message. Sending it again can cost extra.
+  deliveryUnknown: Delivery of the original message is unconfirmed. Sending it as new can duplicate the message and cost extra.
+  retryOriginal: Retry original
   sendAsNew: Send as new
   partnerNeedsModel: This partner needs a text model.
   managePartner: Manage this partner

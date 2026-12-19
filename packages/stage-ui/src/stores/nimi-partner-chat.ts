@@ -11,7 +11,10 @@ import { useNimiPartnersStore } from './nimi-partners'
 export interface PartnerChatDraft {
   partnerBinding: string
   text: string
-  submission?: Pick<AgentPendingSubmission, 'requestId' | 'conversationAnchorId'>
+  submission?: Pick<AgentPendingSubmission, 'requestId' | 'conversationAnchorId'> & {
+    /** The same message text now belongs to a new draft. Delivery of the original must leave it intact. */
+    edited?: true
+  }
 }
 
 /** Each chat window owns its Runtime conversation and unsent text across layout changes. */
@@ -23,12 +26,16 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
   const revision = ref(0)
   const writer = ref(0)
   const composing = ref(false)
-  watch([draft, composing, pendingRequest], () => {
+  // Edits release the draft from the request. Keep its ID for explicit retries.
+  const submission = shallowRef<PartnerChatDraft['submission'] & { text: string }>()
+  watch(draft, () => {
+    if (submission.value && !submission.value.edited)
+      submission.value = { ...submission.value, edited: true }
+  }, { flush: 'sync' })
+  const matching = computed(() => submission.value?.text === draft.value.trim() ? submission.value : undefined)
+  watch([draft, composing, pendingRequest, submission], () => {
     revision.value++
   }, { flush: 'sync' })
-  // Keep the sender's ID until admission succeeds or the user changes the message.
-  // Switching partners discards this private receipt. A reconnect never sends.
-  const submission = shallowRef<Pick<AgentPendingSubmission, 'text' | 'requestId' | 'conversationAnchorId'>>()
   const identity = computed(() => nimiSnapshot.value?.identity.status === 'signed-in' ? nimiSnapshot.value.identity.viewKey : undefined)
   watch([binding, identity], () => {
     writer.value++
@@ -74,9 +81,9 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
       throw new Error('The chat window is composing text.')
     const text = draft.value
     const result: PartnerChatDraft = { partnerBinding: binding.value, text }
-    if (submission.value && submission.value.text === text.trim()) {
-      const { requestId, conversationAnchorId } = submission.value
-      result.submission = { requestId, conversationAnchorId }
+    if (matching.value) {
+      const { requestId, conversationAnchorId, edited } = matching.value
+      result.submission = { requestId, conversationAnchorId, ...(edited && { edited }) }
     }
     return result
   }
@@ -98,7 +105,8 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
         return false
       }
 
-      const request = { ...receipt, text: text.trim() }
+      const { requestId, conversationAnchorId, edited } = receipt
+      const request = { requestId, conversationAnchorId, text: text.trim() }
       // A bounded snapshot can confirm a send. A missing turn keeps the
       // same request ID for the next explicit send.
       const admitted = await reconcileAgentSubmission({
@@ -108,50 +116,60 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
         sendIfMissing: false,
         isCurrent: current,
       }).catch(() => false)
-      if (!current() || state.value?.conversationAnchorId !== receipt.conversationAnchorId)
+      if (!current() || state.value?.conversationAnchorId !== conversationAnchorId)
         return false
-      if (admitted)
+      if (!admitted)
+        pending = { ...request, edited }
+      else if (!edited)
         text = ''
-      else
-        pending = request
     }
-    submission.value = pending
     draft.value = text
+    submission.value = pending
     return true
   }
 
   const sending = computed(() => !!pendingRequest.value)
-  const previousChat = computed(() => Boolean(submission.value && submission.value.text === draft.value.trim()
-    && state.value?.status === 'ready' && state.value.conversationAnchorId !== submission.value.conversationAnchorId))
+  const previousChat = computed(() => Boolean(matching.value
+    && state.value?.status === 'ready' && state.value.conversationAnchorId !== matching.value.conversationAnchorId))
+  const needsChoice = computed(() => Boolean(matching.value?.edited && state.value?.status === 'ready' && !previousChat.value))
   const ready = computed(() => state.value?.status === 'ready'
     && state.value.selectedReference?.agentBinding === binding.value
     && !state.value.activeTurnId && !sending.value && !composing.value && !!draft.value.trim())
-  const canSend = computed(() => ready.value && !previousChat.value)
-  const canSendAsNew = computed(() => ready.value && previousChat.value)
-  async function sendAsNew() {
-    if (!canSendAsNew.value)
-      return
-    submission.value = undefined
-    await send()
-  }
+  const canSend = computed(() => ready.value && !previousChat.value && !needsChoice.value)
+  const canRetry = computed(() => ready.value && needsChoice.value)
+  const canSendAsNew = computed(() => ready.value && (previousChat.value || needsChoice.value))
 
   async function send() {
+    if (canSend.value)
+      await submit(matching.value)
+  }
+
+  async function retry() {
+    if (canRetry.value)
+      await submit(matching.value)
+  }
+
+  async function sendAsNew() {
+    if (canSendAsNew.value)
+      await submit()
+  }
+
+  async function submit(original?: typeof submission.value) {
     const current = session.value
     const anchor = state.value?.conversationAnchorId
-    if (!canSend.value || !current || !anchor)
+    if (!current || !anchor)
       return
     const text = draft.value.trim()
-    if (!submission.value || submission.value.text !== text)
-      submission.value = { requestId: crypto.randomUUID(), text, conversationAnchorId: anchor }
+    submission.value = original ?? { requestId: crypto.randomUUID(), conversationAnchorId: anchor, text }
     const { requestId } = submission.value
     pendingRequest.value = requestId
     const sent = revision.value
     try {
       await current.send({ requestId, parts: [{ kind: 'text', text }] })
       if (current === session.value && pendingRequest.value === requestId) {
-        submission.value = undefined
-        if (revision.value === sent)
+        if (!original?.edited && revision.value === sent)
           draft.value = ''
+        submission.value = undefined
       }
     }
     catch {
@@ -172,5 +190,5 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
     }
   }
 
-  return { draft, revision, writer, inputEvents, sending, previousChat, canSend, send, canSendAsNew, sendAsNew, interrupt, collectDraft, restoreDraft }
+  return { draft, revision, writer, inputEvents, sending, previousChat, needsChoice, canSend, send, canRetry, retry, canSendAsNew, sendAsNew, interrupt, collectDraft, restoreDraft }
 })
