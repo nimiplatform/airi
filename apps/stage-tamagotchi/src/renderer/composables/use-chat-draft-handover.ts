@@ -41,25 +41,24 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
 
   async function collect(): Promise<ChatDraftHandover | undefined> {
     if (partners.partnerMode)
-      return { partnerBinding: partners.binding, text: chat.draft }
+      return chat.collectDraft()
     return toValue(composer)?.snapshotDraft()
   }
 
-  async function restore(draft: ChatDraftHandover) {
+  async function restore(draft: ChatDraftHandover, revision = chat.revision) {
     if (!('partnerBinding' in draft))
       return !partners.partnerMode && (await toValue(composer)?.restoreDraft(draft) ?? false)
     if (!partners.partnerMode || partners.binding !== draft.partnerBinding)
       return false
-    if (!draft.text) {
-      chat.draft = ''
-      return true
+    // Wait for this window's reference. A receipt also needs its original conversation.
+    if (draft.text || draft.submission) {
+      const ready = () => partners.selected?.agentBinding === draft.partnerBinding
+        && (!draft.submission || partners.state?.status === 'ready')
+      await until(ready).toBe(true, { timeout: 5000 })
+      if (!ready() || !partners.partnerMode)
+        return false
     }
-    // A newly opened window must resolve the binding in its own Runtime session.
-    await until(() => partners.selected?.agentBinding).toBe(draft.partnerBinding, { timeout: 5000 })
-    if (partners.selected?.agentBinding !== draft.partnerBinding)
-      return false
-    chat.draft = draft.text
-    return true
+    return chat.restoreDraft(draft, revision)
   }
 
   // Registered during setup, so a switch that starts as soon as the page
@@ -72,8 +71,9 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
   function receiveDraft() {
     receiving = receiving
       .then(async () => {
+        const revision = chat.revision
         const draft = await takeDraft()
-        const restored = !draft || await restore(draft)
+        const restored = !draft || await restore(draft, revision)
         await settleDraft({ restored })
       })
       // The switch gives up on a window that reports nothing, so a failed call only needs a record.

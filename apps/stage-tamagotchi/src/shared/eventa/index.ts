@@ -29,6 +29,7 @@ import type {
   VrmUpdateFrameTracePayload,
 } from '@proj-airi/stage-ui-three/trace'
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { PartnerChatDraft } from '@proj-airi/stage-ui/stores/nimi-partner-chat'
 import type { McpDispatchOutcome } from '@proj-airi/stage-ui/tools/mcp'
 import type { TraceFeedMessage } from '@proj-airi/trace-kit'
 import type { Rectangle, Size } from 'electron'
@@ -311,7 +312,7 @@ export interface CharacterChatDraft {
   attachments: { data: string, mimeType: string, name: string }[]
 }
 
-export type ChatDraftHandover = CharacterChatDraft | { partnerBinding: string, text: string }
+export type ChatDraftHandover = CharacterChatDraft | PartnerChatDraft
 
 /**
  * What the Controls Island chat button reflects. In the floating mode the

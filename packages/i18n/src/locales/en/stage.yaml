@@ -485,6 +485,8 @@ nimi:
   partners: Nimi partners
   partnerLabel: '{name} · Nimi partner'
   partnerMessage: Message your partner
+  previousChat: The chat changed. Check the previous chat for this message. Sending it again can cost extra.
+  sendAsNew: Send as new
   partnerNeedsModel: This partner needs a text model.
   managePartner: Manage this partner
   partnerMedia: Media message

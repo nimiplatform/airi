@@ -26,7 +26,11 @@ watch([transcript, () => state.value?.messages], ([element]) => {
 }, { flush: 'post' })
 
 function enter(event: KeyboardEvent) {
-  if (!event.isComposing && !event.shiftKey) {
+  if (event.isComposing || event.keyCode === 229) {
+    event.preventDefault()
+    return
+  }
+  if (!event.shiftKey) {
     event.preventDefault()
     void chat.send()
   }
@@ -62,7 +66,10 @@ function enter(event: KeyboardEvent) {
         </p>
       </div>
     </div>
-    <p v-if="failure" role="alert" class="text-sm">
+    <p v-if="chat.previousChat" role="alert" class="text-sm">
+      {{ t('stage.nimi.previousChat') }}
+    </p>
+    <p v-else-if="failure" role="alert" class="text-sm">
       {{ failure }}
     </p>
     <BasicButton v-if="partners.canManage" size="unset" :class="['self-start underline']" @click="partners.manageSelected">
@@ -78,9 +85,27 @@ function enter(event: KeyboardEvent) {
       {{ t('stage.startup.retry') }}
     </BasicButton>
     <form class="flex items-end gap-2" @submit.prevent="chat.send">
-      <BasicTextarea v-model="chat.draft" :aria-label="t('stage.nimi.partnerMessage')" :placeholder="t('stage.nimi.partnerMessage')" class="min-w-0 flex-1" @keydown.enter="enter" />
+      <BasicTextarea
+        :key="chat.writer"
+        :model-value="chat.draft"
+        :readonly="chat.sending"
+        :submit-on-enter="false"
+        v-bind="chat.inputEvents"
+        :aria-label="t('stage.nimi.partnerMessage')"
+        :placeholder="t('stage.nimi.partnerMessage')"
+        :class="[
+          'min-w-0 flex-1 resize-none overflow-y-auto',
+          'min-h-[1lh] max-h-[6lh]',
+          // A draft can arrive while the window is hidden and BasicTextarea measures zero height.
+          'field-sizing-content supports-[field-sizing:content]:h-auto!',
+        ]"
+        @keydown.enter="enter"
+      />
       <BasicButton v-if="state?.activeTurnId" type="button" :aria-label="t('stage.chat.actions.stop')" @click="chat.interrupt()">
         <span class="i-solar:stop-outline size-5" />
+      </BasicButton>
+      <BasicButton v-else-if="chat.previousChat" type="button" size="sm" :disabled="!chat.canSendAsNew" @click="chat.sendAsNew()">
+        {{ t('stage.nimi.sendAsNew') }}
       </BasicButton>
       <button v-else type="submit" :disabled="!chat.canSend" :aria-label="t('stage.chat.actions.send')" :class="['size-10 rounded-full', 'bg-primary-500 text-white disabled:opacity-40']">
         <span class="i-mingcute:arrow-up-line inline-block size-5" />
