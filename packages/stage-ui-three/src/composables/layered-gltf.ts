@@ -33,39 +33,117 @@ function requireEmbeddedResources(bytes: ArrayBuffer) {
   }
 }
 
-// An external file can use the name Idle for another performance. Loop only
-// a neutral-to-neutral morph animation that leaves the speech controls alone.
-function idleClip(clips: AnimationClip[], layers: Map<string, Mesh>) {
-  const matches = clips.filter(clip => clip.name === 'Idle')
+// Some loops end one sample before the first pose. Extend only the player
+// copy, and only when every channel can continue at the pace of its endpoints.
+function closeIdle(clip: AnimationClip, gaps: Set<string>, stepSeconds: number) {
+  if (!gaps.size)
+    return clip
+  if (stepSeconds > Math.fround(0.1) || stepSeconds > clip.duration / 4)
+    return
+  const end = Math.fround(clip.duration + stepSeconds)
+  if (!(end > clip.duration) || !Number.isFinite(end))
+    return
+  const loop = clip.clone()
+  for (const track of loop.tracks) {
+    if (!gaps.has(track.name))
+      continue
+    const { times, values } = track
+    const stride = track.getValueSize()
+    const last = values.length - stride
+    for (let i = 0; i < stride; i++) {
+      const firstRate = (values[i + stride] - values[i]) / times[1]
+      const lastRate = (values[last + i] - values[last - stride + i]) / (clip.duration - times.at(-2)!)
+      const rate = (values[i] - values[last + i]) / stepSeconds
+      if (rate < Math.min(0, firstRate, lastRate) || rate > Math.max(0, firstRate, lastRate))
+        return
+    }
+    track.times = new Float32Array(times.length + 1)
+    track.times.set(times)
+    track.times[times.length] = end
+    track.values = new Float32Array(values.length + stride)
+    track.values.set(values)
+    track.values.set(values.subarray(0, stride), values.length)
+  }
+  loop.duration = end
+  return loop
+}
+
+function movesLayer(layer: Mesh, channel: number) {
+  const materials = Array.isArray(layer.material) ? layer.material : [layer.material]
+  if (!materials.some(material => material.visible && (!material.transparent || material.opacity > 0)))
+    return false
+  const { geometry } = layer
+  const delta = geometry.morphAttributes.position?.[channel]
+  if (!delta || delta === geometry.attributes.position)
+    return false
+  const indices = geometry.index
+  for (let i = 0; i < (indices?.count ?? delta.count); i++) {
+    const vertex = indices ? indices.getX(i) : i
+    if (delta.getX(vertex) || delta.getY(vertex))
+      return true
+  }
+  return false
+}
+
+// The loader dictionary keeps only the last occurrence of a repeated name.
+function targetNames({ parser }: GLTF, mesh: Mesh): unknown[] | undefined {
+  const slot = parser.associations.get(mesh)?.meshes
+  if (slot == null)
+    return
+  const names: unknown = parser.json.meshes[slot].extras?.targetNames
+  return Array.isArray(names) ? names : undefined
+}
+
+// An external file can use the name Idle for another performance.
+// A loop must leave the speech controls at their original weights.
+function idleClip(gltf: GLTF, layers: Map<string, Mesh>) {
+  const matches = gltf.animations.filter(clip => clip.name === 'Idle')
   const idle = matches[0]
   if (matches.length !== 1 || !idle?.validate() || !Number.isFinite(idle.duration) || idle.duration <= 0)
     return
 
   const seen = new Set<string>()
+  const gaps = new Set<string>()
+  let stepSeconds = Infinity
+  let fadeIn = false
   let moves = false
   for (const track of idle.tracks) {
     const layer = layers.get(track.name)
     const rest = layer?.morphTargetInfluences
-    if (!rest || seen.has(track.name) || track.getInterpolation() !== InterpolateLinear
+    if (!rest || !layer.geometry.morphTargetsRelative || seen.has(track.name) || track.getInterpolation() !== InterpolateLinear
       || track.getValueSize() !== rest.length || track.times[0] !== 0
       || !track.times.every((time, index) => Number.isFinite(time) && (!index || time > track.times[index - 1]))) {
       return
     }
     seen.add(track.name)
-    const shapes = layer.morphTargetDictionary
-    const last = track.values.length - rest.length
-    for (let i = 0; i < track.values.length; i++) {
-      const channel = i % rest.length
-      const weight = track.values[i]
+    const names = targetNames(gltf, layer)
+    const { times, values } = track
+    for (let channel = 0; channel < rest.length; channel++) {
       // The file stores rest weights in JSON and the action samples as Float32.
-      if (weight === Math.fround(rest[channel]))
-        continue
-      if (!Number.isFinite(weight) || i < rest.length || i >= last || channel === shapes?.jawOpen || channel === shapes?.mouthClose)
-        return
-      moves = true
+      const neutral = Math.fround(rest[channel])
+      const first = values[channel]
+      const speech = names?.[channel] === 'jawOpen' || names?.[channel] === 'mouthClose'
+      let changed = false
+      for (let i = channel; i < values.length; i += rest.length) {
+        if (!Number.isFinite(values[i]) || (speech && values[i] !== neutral))
+          return
+        changed ||= values[i] !== first
+      }
+      fadeIn ||= first !== neutral
+      moves ||= changed && movesLayer(layer, channel)
+      if (first !== values[values.length - rest.length + channel]) {
+        if (times.at(-1) !== idle.duration)
+          return
+        gaps.add(track.name)
+        stepSeconds = Math.min(stepSeconds, times[1], idle.duration - times.at(-2)!)
+      }
     }
   }
-  return moves ? idle : undefined
+  if (!moves)
+    return
+  const clip = closeIdle(idle, gaps, stepSeconds)
+  if (clip)
+    return { clip, fadeIn }
 }
 
 // A rest pose can crop a raised sleeve. The full shape library can also
@@ -113,8 +191,9 @@ function motionBounds(body: Group, layers: Map<string, Mesh>, clips: AnimationCl
   return bounds
 }
 
-function performanceClips(body: Group, clips: AnimationClip[]) {
-  const candidates = clips.filter(clip => clip.name === 'Listening')
+function performanceClips(gltf: GLTF) {
+  const body = gltf.scene
+  const candidates = gltf.animations.filter(clip => clip.name === 'Listening')
   const clip = candidates[0]
   if (candidates.length !== 1 || !clip || !clip.validate() || !Number.isFinite(clip.duration) || clip.duration <= 0)
     throw new Error('The GLB needs one playable Listening animation.')
@@ -133,8 +212,8 @@ function performanceClips(body: Group, clips: AnimationClip[]) {
     && track.values.some((sample, index) => sample !== track.values[index % track.getValueSize()]))) {
     throw new Error('Listening does not animate a visible layer.')
   }
-  const idle = idleClip(clips, layers)
-  return { listening: clip, idle, bounds: motionBounds(body, layers, idle ? [clip, idle] : [clip]) }
+  const idle = idleClip(gltf, layers)
+  return { listening: clip, idle, bounds: motionBounds(body, layers, idle ? [clip, idle.clip] : [clip]) }
 }
 
 interface MouthTarget {
@@ -151,11 +230,8 @@ function mouthTargets(gltf: GLTF): MouthTarget[] {
   gltf.scene.traverseVisible((mesh) => {
     if (!(mesh instanceof Mesh) || !usable)
       return
-    const slot = gltf.parser.associations.get(mesh)?.meshes
-    if (slot == null)
-      return
-    const names: unknown = gltf.parser.json.meshes[slot].extras?.targetNames
-    if (!Array.isArray(names))
+    const names = targetNames(gltf, mesh)
+    if (!names)
       return
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     if (!materials.some(material => material.visible && (!material.transparent || material.opacity > 0)))
@@ -205,6 +281,7 @@ export class LayeredGltf {
   private readonly size: Vector3
   private readonly action: AnimationAction
   private readonly idle?: AnimationAction
+  private readonly fadeIdle: boolean
   private state: 'ready' | 'paused' | 'disposed' = 'ready'
   private readonly hasClosedLips: boolean
   private previousFrameMs?: number
@@ -223,8 +300,9 @@ export class LayeredGltf {
     this.scene.add(body)
     const mixer = new AnimationMixer(body)
     this.action = mixer.clipAction(clips.listening).setLoop(LoopOnce, 1)
+    this.fadeIdle = Boolean(clips.idle?.fadeIn)
     if (clips.idle)
-      this.idle = mixer.clipAction(clips.idle)
+      this.idle = mixer.clipAction(clips.idle.clip)
   }
 
   get canvas() {
@@ -254,6 +332,11 @@ export class LayeredGltf {
       // Hold the current pose during the transition. A new blink cannot
       // start across the first authored movement.
       this.idle.paused = true
+      // Three starts a new fade at full weight, even during the first fade.
+      this.idle.setEffectiveWeight(this.idle.getEffectiveWeight())
+      // Three stores fade times as Float32. Restart the mixer clock after
+      // a long session without moving the paused pose or the clip clock.
+      this.action.getMixer().time = 0
       this.action.crossFadeFrom(this.idle, Math.min(0.1, this.action.getClip().duration / 4))
     }
     else {
@@ -263,14 +346,26 @@ export class LayeredGltf {
     this.schedule()
   }
 
+  private beginIdle() {
+    this.previousFrameMs = undefined
+    const idle = this.idle
+    if (!idle)
+      return
+    idle.reset().setEffectiveWeight(1).play()
+    if (this.fadeIdle) {
+      idle.getMixer().time = 0
+      idle.fadeIn(Math.min(0.1, idle.getClip().duration / 4))
+      idle.getMixer().update(0)
+    }
+  }
+
   /** The stage starts the loop only after the first visible resize. */
   resume() {
     if (this.state === 'disposed')
       return
     this.state = 'ready'
     if (this.idle && !this.action.isRunning() && !this.idle.isRunning()) {
-      this.idle.play()
-      this.previousFrameMs = undefined
+      this.beginIdle()
       this.schedule()
     }
   }
@@ -333,8 +428,7 @@ export class LayeredGltf {
   private returnToRest() {
     // The player can still own the mouth after Listening ends.
     this.action.getMixer().stopAllAction()
-    this.idle?.play()
-    this.previousFrameMs = undefined
+    this.beginIdle()
   }
 
   /** Interrupt the gesture while the stage stays visible. */
@@ -377,7 +471,7 @@ export async function prepareLayeredGltf(bytes: ArrayBuffer) {
   const gltf = await useVRMLoader().parseAsync(bytes, '')
   let stage: LayeredGltf | undefined
   try {
-    stage = new LayeredGltf(gltf.scene, performanceClips(gltf.scene, gltf.animations), mouthTargets(gltf))
+    stage = new LayeredGltf(gltf.scene, performanceClips(gltf), mouthTargets(gltf))
     stage.resize(192, 256, 1)
     const gl = stage.canvas.getContext('webgl2')
     if (!gl)

@@ -14,10 +14,12 @@ async function artwork(options: {
   shift?: number
   travel?: number
   idle?: 'breathing' | 'speech' | 'offset' | 'step' | 'duplicate'
+  loop?: [seconds: number, breath: number][]
 } = {}) {
   const pair = options.targets?.length === 2
   const duration = options.short ? 0.05 : 1
   const shift = options.shift ?? 0.8
+  const loop = options.loop ?? [[0, 1], [duration / 2, 0], [duration, options.idle === 'offset' ? 0.5 : 1]]
   const texture = document.createElement('canvas')
   texture.width = texture.height = 2
   texture.getContext('2d')!.fillRect(0, 0, 2, 2)
@@ -29,7 +31,8 @@ async function artwork(options: {
     new Float32Array([0, duration * 0.5, duration]),
     new Float32Array(pair ? [0.7, 0, 0.7, 0, 0, 1] : [0, options.staticMotion ? 0 : options.travel ?? 1, 0]),
     new Float32Array([0, 0, 0, 0, 0, 0, 0, options.emptySecond ? 0 : -0.5, 0]),
-    new Float32Array([0, 1, options.idle === 'speech' ? 1 : 0, 0, 0, options.idle === 'offset' ? 0.5 : 1]),
+    new Float32Array(loop.flatMap(([, breath], index) => [index === 1 && options.idle === 'speech' ? 1 : 0, breath])),
+    new Float32Array(loop.map(([time]) => time)),
     new Uint8Array(await image.arrayBuffer()),
   ]
   let length = 0
@@ -41,7 +44,7 @@ async function artwork(options: {
   const idle = {
     name: 'Idle',
     channels: [{ sampler: 0, target: { node: 0, path: 'weights' } }],
-    samplers: [{ input: 3, output: 6, interpolation: options.idle === 'step' ? 'STEP' : 'LINEAR' }],
+    samplers: [{ input: 7, output: 6, interpolation: options.idle === 'step' ? 'STEP' : 'LINEAR' }],
   }
   const json = new TextEncoder().encode(JSON.stringify({
     asset: { version: '2.0' },
@@ -55,12 +58,12 @@ async function artwork(options: {
     }],
     materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
     textures: [{ source: 0 }],
-    images: [options.externalImage ? { uri: 'layer.png' } : { bufferView: 7, mimeType: 'image/png' }],
+    images: [options.externalImage ? { uri: 'layer.png' } : { bufferView: 8, mimeType: 'image/png' }],
     animations: [{
       name: options.name ?? 'Listening',
       channels: [{ sampler: 0, target: { node: 0, path: 'weights' } }],
       samplers: [{ input: 3, output: 4 }],
-    }, ...options.idle ? [idle] : [], ...options.idle === 'duplicate' ? [idle] : []],
+    }, ...options.idle || options.loop ? [idle] : [], ...options.idle === 'duplicate' ? [idle] : []],
     accessors: [
       { type: 'VEC3', count: 3, min: [-1, -1, 0], max: [1, 1, 0] },
       { type: 'VEC2', count: 3 },
@@ -68,7 +71,8 @@ async function artwork(options: {
       { type: 'SCALAR', count: 3, min: [0], max: [duration] },
       { type: 'SCALAR', count: pair ? 6 : 3 },
       { type: 'VEC3', count: 3, min: [0, options.emptySecond ? 0 : -0.5, 0], max: [0, 0, 0] },
-      { type: 'SCALAR', count: 6 },
+      { type: 'SCALAR', count: loop.length * 2 },
+      { type: 'SCALAR', count: loop.length, min: [0], max: [loop.at(-1)![0]] },
     ].map((accessor, bufferView) => ({ ...accessor, bufferView, componentType: 5126 })),
     buffers: [{ byteLength: length }],
     bufferViews,
@@ -145,6 +149,73 @@ it('loops only on a visible stage, listens once and breathes again after an inte
     stage.resume()
     await lifted()
     expect(Math.abs(at().x - rest.x)).toBeLessThanOrEqual(0.5)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it.each([0.5, 0.5625])('resumes a non-neutral idle that ends at %s and yields to Listening', async (end) => {
+  const stage = await prepareLayeredGltf(await artwork({
+    targets: ['jawOpen', 'breath'],
+    loop: [[0, 0.5], [0.0625, 0.375], [0.4375, 0.625], [0.5, end]],
+  }))
+  try {
+    const rest = tip(stage.canvas)
+    stage.resume()
+    expect(tip(stage.canvas)).toEqual(rest)
+    await vi.waitFor(() => expect(tip(stage.canvas).y).toBeGreaterThan(rest.y + 10))
+    await new Promise(resolve => setTimeout(resolve, 600))
+    expect(tip(stage.canvas).y).toBeGreaterThan(rest.y + 10)
+    stage.play()
+    await vi.waitFor(() => expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 15))
+    stage.stop()
+    expect(tip(stage.canvas)).toEqual(rest)
+    await vi.waitFor(() => expect(tip(stage.canvas).y).toBeGreaterThan(rest.y + 10))
+    stage.pause()
+    expect(tip(stage.canvas)).toEqual(rest)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it.each([
+  ['wrong direction', 0.0625, 0.5, 0.625, 0.25, 0.5625],
+  ['too fast', 0.0625, 0.5, 0.4375, 0.875, 0.75],
+  ['sparse samples', 0.125, 1, 0.375, 0.625, 0.5625],
+  ['over one quarter', 0.0625, 0.1875, 0.375, 0.625, 0.5625],
+  ['static offset', 0.0625, 0.5, 0.5, 0.5, 0.5],
+] as const)('skips Idle with %s', async (_, step, duration, second, penultimate, end) => {
+  const stage = await prepareLayeredGltf(await artwork({
+    targets: ['jawOpen', 'breath'],
+    loop: [[0, 0.5], [step, second], [duration - step, penultimate], [duration, end]],
+  }))
+  try {
+    const rest = tip(stage.canvas)
+    stage.resume()
+    await new Promise(resolve => setTimeout(resolve, 250))
+    expect(tip(stage.canvas)).toEqual(rest)
+  }
+  finally {
+    stage.dispose()
+  }
+})
+
+it('protects both speech channels when the file repeats a target name', async () => {
+  const stage = await prepareLayeredGltf(await artwork({
+    targets: ['jawOpen', 'jawOpen'],
+    idle: 'speech',
+    loop: [[0, 1], [0.5, 1], [1, 1]],
+  }))
+  try {
+    const rest = tip(stage.canvas)
+    stage.resume()
+    await new Promise(resolve => setTimeout(resolve, 250))
+    expect(tip(stage.canvas)).toEqual(rest)
+    expect(stage.followSpeech(() => 1)).toBeUndefined()
+    stage.play()
+    await vi.waitFor(() => expect(tip(stage.canvas).x).toBeGreaterThan(rest.x + 15))
   }
   finally {
     stage.dispose()

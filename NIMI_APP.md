@@ -20,7 +20,7 @@ A paired VRMA can include a smile or an open mouth. During speech, the voice con
 
 In Home, choose AIRI for a VRM or animated GLB partner. Review the files before you confirm. When the partner listens, AIRI plays a paired linear VRMA or the Listening motion in the GLB. Click a layered GLB character to preview its motion locally.
 
-A GLB needs embedded textures and an animated mesh. If it includes a compatible Idle motion, AIRI loops it between gestures. If the GLB includes a working `jawOpen` shape, the mouth follows spoken replies. Otherwise, the artwork controls the mouth. When you hide the stage, AIRI pauses the GLB and stops automatic speech.
+A GLB needs embedded textures and an animated mesh. AIRI repeats a compatible Idle motion between gestures. If the last frame stops one short step before the first, AIRI can complete that step during playback. If the GLB includes a working `jawOpen` shape, the mouth follows spoken replies. Otherwise, the artwork controls the mouth. When you hide the stage, AIRI pauses the GLB and stops automatic speech.
 
 Choose a Nimi partner in the character rail to open their conversation from Home. AIRI uses their current Live2D, VRM or animated GLB appearance. When a model is missing or cannot be loaded, the partner remains available for text chat. Choose Iru or another AIRI character to return to that character's own chat. Use the refresh button in the character rail to check for new partners.
 
