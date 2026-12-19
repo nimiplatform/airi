@@ -7,18 +7,37 @@ import { bindNimiShell } from '../libs/nimi-session'
 import { useNimiPartnerChatStore } from './nimi-partner-chat'
 import { NIMI_PARTNER_BINDING_KEY, useNimiPartnersStore } from './nimi-partners'
 
+const west = `agent_binding_${'w'.repeat(43)}`
+const east = `agent_binding_${'e'.repeat(43)}`
+
 function bindConversation() {
   const lifetime = new AbortController()
   const accepted = Promise.withResolvers<{ turnId: string }>()
   const send = vi.fn<NimiAppScope['client']['conversation']['send']>(() => accepted.promise)
   const admitted = new Set<string>()
   const anchor = { id: 'west-conversation' }
+  const documents = new Map<string, unknown>()
+  const readJson = vi.fn(async (path: string) => {
+    if (!documents.has(path))
+      throw Object.assign(new Error('No draft'), { code: 'not-found' })
+    return { value: structuredClone(documents.get(path)) }
+  })
+  const writeJson = vi.fn(async (path: string, value: unknown) => {
+    documents.set(path, structuredClone(value))
+    return { value }
+  })
   const scope = {
     signal: lifetime.signal,
     viewKey: 'test',
     features: { localAgents: true, agentManagement: true, modelSettings: false },
     client: {
-      agents: { listReferences: async () => [{ agentBinding: 'partner-west', agentHandle: 'current-west', displayName: 'West', avatarUrl: null }] },
+      storage: { readJson, writeJson },
+      agents: {
+        listReferences: async () => [
+          { agentBinding: west, agentHandle: 'current-west', displayName: 'West', avatarUrl: null },
+          { agentBinding: east, agentHandle: 'current-east', displayName: 'East', avatarUrl: null },
+        ],
+      },
       conversation: {
         open: async () => ({ conversationAnchorId: anchor.id, activeTurnId: null }),
         subscribe: async () => {
@@ -65,7 +84,7 @@ function bindConversation() {
     unbind()
     localStorage.removeItem(NIMI_PARTNER_BINDING_KEY)
   })
-  return { admitted, send, accepted, lifetime, openCenter, anchor }
+  return { admitted, send, accepted, lifetime, openCenter, anchor, documents, readJson, writeJson }
 }
 
 async function openWindow() {
@@ -74,11 +93,203 @@ async function openWindow() {
   const partners = useNimiPartnersStore(pinia)
   if (!partners.binding)
     await vi.waitFor(() => expect(partners.state?.status).toBe('select-reference'))
-  partners.binding = 'partner-west'
+  partners.binding = west
   const chat = useNimiPartnerChatStore(pinia)
   await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
   return { partners, chat }
 }
+
+it('restores only this partner’s draft after leaving the stage and reopening chat', async () => {
+  const { send, documents } = bindConversation()
+  const { partners, chat } = await openWindow()
+  chat.draft = '  Wait for me  '
+  partners.binding = ''
+  expect(chat.draft).toBe('')
+  partners.binding = east
+  await vi.waitFor(() => expect(partners.state?.selectedReference?.agentBinding).toBe(east))
+  expect(chat.draft).toBe('')
+  chat.draft = 'East pier'
+  partners.binding = west
+  await vi.waitFor(() => expect(chat.draft).toBe('  Wait for me  '))
+  const next = await openWindow()
+  await vi.waitFor(() => expect(next.chat.draft).toBe('  Wait for me  '))
+  expect(JSON.stringify([...documents])).not.toContain('current-west')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('keeps the last keystroke when the writer leaves a slow save and returns', async () => {
+  const { writeJson, documents, send } = bindConversation()
+  const { chat, partners } = await openWindow()
+  const gate = Promise.withResolvers<void>()
+  writeJson.mockImplementationOnce(async (path, value) => {
+    await gate.promise
+    documents.set(path, value)
+    return { value }
+  })
+  chat.draft = 'West'
+  await vi.waitFor(() => expect(writeJson).toHaveBeenCalledOnce())
+  chat.draft = 'West pier'
+  partners.binding = ''
+  partners.binding = west
+  gate.resolve()
+  await vi.waitFor(() => expect(chat.draft).toBe('West pier'))
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('keeps a new conversation separate when the partner stays the same', async () => {
+  const { anchor, send } = bindConversation()
+  const { partners, chat } = await openWindow()
+  chat.draft = 'At the pier'
+  anchor.id = 'station'
+  await partners.refresh()
+  await vi.waitFor(() => expect(partners.state?.conversationAnchorId).toBe('station'))
+  expect(chat.draft).toBe('')
+  chat.draft = 'At the station'
+  anchor.id = 'west-conversation'
+  await partners.refresh()
+  await vi.waitFor(() => expect(chat.draft).toBe('At the pier'))
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('does not copy a retyped draft into a new conversation while the old send is uncertain', async () => {
+  const { anchor, send } = bindConversation()
+  const { partners, chat } = await openWindow()
+  chat.draft = 'Last ferry'
+  send.mockRejectedValueOnce(new Error('No receipt'))
+  await chat.send()
+  chat.draft = ' Last ferry '
+  anchor.id = 'station'
+  await partners.refresh()
+  await vi.waitFor(() => expect(chat.previousChat).toBe(true))
+  const next = await openWindow()
+  expect(next.chat.draft).toBe('')
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('never sends a message when the request ID cannot be saved', async () => {
+  const { writeJson, send } = bindConversation()
+  const { chat } = await openWindow()
+  chat.draft = 'West pier'
+  await vi.waitFor(() => expect(writeJson).toHaveBeenCalledOnce())
+  writeJson.mockRejectedValueOnce(new Error('No space'))
+  await chat.send()
+  expect(send).not.toHaveBeenCalled()
+  expect(chat.unsaved).toBe(true)
+  expect(chat.collectDraft().submission).toBeUndefined()
+  expect(chat.draft).toBe('West pier')
+  await chat.retrySave()
+  expect(chat.unsaved).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+  send.mockResolvedValueOnce({ turnId: 'accepted' })
+  await chat.send()
+  expect(send).toHaveBeenCalledOnce()
+  const next = await openWindow()
+  expect(next.chat.draft).toBe('')
+})
+
+it('keeps edits made during a slow load, even if the author clears the text', async () => {
+  const { readJson, send } = bindConversation()
+  const delayed = Promise.withResolvers<{ value: unknown }>()
+  readJson.mockReturnValueOnce(delayed.promise)
+  const { chat } = await openWindow()
+  chat.draft = 'New words'
+  chat.draft = ''
+  delayed.resolve({ value: { version: 1, draft: 'Old words' } })
+  await vi.waitFor(() => expect(chat.restoring).toBe(false))
+  expect(chat.draft).toBe('')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('checks a saved request after a restart and lets the user retry it with the original ID', async () => {
+  const { send } = bindConversation()
+  const { chat } = await openWindow()
+  chat.draft = 'West pier'
+  send.mockRejectedValueOnce(new Error('Receipt unavailable'))
+  await chat.send()
+  const next = await openWindow()
+  await vi.waitFor(() => expect(next.chat.draft).toBe('West pier'))
+  expect(send).toHaveBeenCalledOnce()
+  send.mockResolvedValueOnce({ turnId: 'accepted' })
+  await next.chat.send()
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0])
+  const reopened = await openWindow()
+  expect(reopened.chat.draft).toBe('')
+})
+
+it('keeps an unedited request on the same ID after a window switch and a restart', async () => {
+  const { send } = bindConversation()
+  const { chat } = await openWindow()
+  const { chat: destination } = await openWindow()
+  chat.draft = 'Last ferry'
+  send.mockRejectedValueOnce(new Error('No receipt'))
+  await chat.send()
+  await expect(destination.restoreDraft(chat.collectDraft(), destination.revision)).resolves.toBe(true)
+  const reopened = await openWindow()
+  await vi.waitFor(() => expect(reopened.chat.draft).toBe('Last ferry'))
+  expect(reopened.chat.needsChoice).toBe(false)
+  expect(send).toHaveBeenCalledOnce()
+  send.mockResolvedValueOnce({ turnId: 'accepted' })
+  await reopened.chat.send()
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0])
+})
+
+it('does not store a draft in a different account after a delayed read', async () => {
+  const { lifetime, readJson, documents, writeJson } = bindConversation()
+  const delayed = Promise.withResolvers<{ value: unknown }>()
+  readJson.mockReturnValueOnce(delayed.promise)
+  const { chat } = await openWindow()
+  chat.draft = 'Local draft'
+  lifetime.abort()
+  delayed.resolve({ value: { version: 1, draft: 'Earlier draft' } })
+  await vi.waitFor(() => expect(chat.restoring).toBe(false))
+  expect(chat.draft).toBe('Local draft')
+  expect(chat.canSend).toBe(false)
+  expect(documents.size).toBe(0)
+  expect(writeJson).not.toHaveBeenCalled()
+})
+
+it('never starts a send after losing its partner while saving the ID', async () => {
+  const { send, writeJson, documents } = bindConversation()
+  const { chat, partners } = await openWindow()
+  chat.draft = 'West pier'
+  await vi.waitFor(() => expect(writeJson).toHaveBeenCalledOnce())
+  const gate = Promise.withResolvers<void>()
+  writeJson.mockImplementationOnce(async (path, value) => {
+    await gate.promise
+    documents.set(path, value)
+    return { value }
+  })
+  const saving = chat.send()
+  await vi.waitFor(() => expect(writeJson).toHaveBeenCalledTimes(2))
+  partners.binding = east
+  gate.resolve()
+  await saving
+  expect(send).not.toHaveBeenCalled()
+  partners.binding = west
+  await vi.waitFor(() => expect(chat.draft).toBe('West pier'))
+  expect(chat.collectDraft().submission).toBeUndefined()
+})
+
+it.each([true, false])('only consumes the original text after a confirmed request, repeated=%s', async (repeated) => {
+  const { admitted, send, writeJson } = bindConversation()
+  const { chat } = await openWindow()
+  chat.draft = 'West pier'
+  send.mockRejectedValueOnce(new Error('No receipt'))
+  await chat.send()
+  admitted.add(send.mock.calls[0][0].requestId)
+  if (repeated) {
+    const before = writeJson.mock.calls.length
+    chat.draft = ''
+    chat.draft = 'West pier'
+    await vi.waitFor(() => expect(writeJson.mock.calls.length).toBeGreaterThan(before))
+  }
+  const next = await openWindow()
+  await vi.waitFor(() => expect(next.chat.restoring).toBe(false))
+  expect(next.chat.draft).toBe(repeated ? 'West pier' : '')
+  expect(next.chat.collectDraft().submission).toBeUndefined()
+  expect(send).toHaveBeenCalledOnce()
+})
 
 it.each([
   { change: 'retyping', edits: ['', '你好'] },

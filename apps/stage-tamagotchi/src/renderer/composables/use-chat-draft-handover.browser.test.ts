@@ -35,6 +35,8 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
   }
 })
 
+const westBinding = `agent_binding_${'w'.repeat(43)}`
+const eastBinding = `agent_binding_${'e'.repeat(43)}`
 const draft: ChatDraftHandover = { sessionId: 'session', text: 'unsent', attachments: [] }
 
 async function mountHandover(composer: { snapshotDraft: () => Promise<CharacterChatDraft | undefined>, restoreDraft: (draft: CharacterChatDraft) => Promise<boolean> }) {
@@ -61,12 +63,12 @@ function partnerReference(agentBinding: string, handle: string): Partner {
     agentBinding,
     agentHandle: handle as Partner['agentHandle'],
     activityAgentRef: agentBinding,
-    displayName: agentBinding === 'west' ? 'West' : 'East',
+    displayName: agentBinding === westBinding ? 'West' : 'East',
     avatarUrl: null,
   }
 }
 
-async function partnerWindow(listReferences: ListPartners = async () => [partnerReference('west', 'current')], anchor = () => 'pier') {
+async function partnerWindow(listReferences: ListPartners = async () => [partnerReference(westBinding, 'current')], anchor = () => 'pier') {
   const lifetime = new AbortController()
   const receipts = vi.fn<() => Promise<{ requestId: string }[]>>(async () => [])
   const send = vi.fn<Conversation['send']>(async () => ({ turnId: 'next-turn' }))
@@ -103,11 +105,26 @@ async function partnerWindow(listReferences: ListPartners = async () => [partner
     }),
     send,
   }
+  const drafts = new Map<string, unknown>()
   const scope = {
     features: { localAgents: true, agentManagement: false, modelSettings: false },
     signal: lifetime.signal,
     viewKey: 'owner',
-    client: { agents: { listReferences }, conversation },
+    client: {
+      agents: { listReferences },
+      conversation,
+      storage: {
+        readJson: async (path: string) => {
+          if (!drafts.has(path))
+            throw Object.assign(new Error('No draft'), { code: 'not-found' })
+          return { value: structuredClone(drafts.get(path)) }
+        },
+        writeJson: async (path: string, value: unknown) => {
+          drafts.set(path, structuredClone(value))
+          return { value }
+        },
+      },
+    },
   } as NimiAppScope
   nimiSession.value = {} as NimiAppSession
   nimiSnapshot.value = {
@@ -120,12 +137,13 @@ async function partnerWindow(listReferences: ListPartners = async () => [partner
     nimiSnapshot.value = undefined
     localStorage.removeItem('airi/nimi/selected-partner')
   })
-  const pinia = await mountHandover({ snapshotDraft: async () => undefined, restoreDraft: async () => false })
+  const restoreCharacter = vi.fn(async () => true)
+  const pinia = await mountHandover({ snapshotDraft: async () => undefined, restoreDraft: restoreCharacter })
   const partners = useNimiPartnersStore(pinia)
-  partners.binding = 'west'
+  partners.binding = westBinding
   const chat = useNimiPartnerChatStore(pinia)
   await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenCalledOnce())
-  return { partners, chat, send, receipts }
+  return { partners, chat, send, receipts, lifetime, restoreCharacter }
 }
 
 describe('useChatDraftHandover', () => {
@@ -135,10 +153,10 @@ describe('useChatDraftHandover', () => {
   })
 
   it('keeps input typed while the destination resolves its partner', async () => {
-    const partner = partnerReference('west', 'new-west')
+    const partner = partnerReference(westBinding, 'new-west')
     const references = Promise.withResolvers<typeof partner[]>()
     const { chat } = await partnerWindow(() => references.promise)
-    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: 'west', text: 'Earlier draft' })
+    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: westBinding, conversationAnchorId: 'pier', text: 'Earlier draft' })
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(mocks.takeDraft).toHaveBeenCalledTimes(2))
     chat.draft = 'New note'
@@ -150,7 +168,7 @@ describe('useChatDraftHandover', () => {
 
   it('keeps the original request when a different window retries an unconfirmed message', async () => {
     let handle = 'first-west'
-    const { chat, partners, send } = await partnerWindow(async () => [partnerReference('west', handle)])
+    const { chat, partners, send } = await partnerWindow(async () => [partnerReference(westBinding, handle)])
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     chat.draft = 'Next ferry?'
     send.mockRejectedValueOnce(new Error('No receipt'))
@@ -162,16 +180,34 @@ describe('useChatDraftHandover', () => {
     partners.binding = ''
     handle = 'second-west'
     await partners.refresh()
-    partners.binding = 'west'
+    partners.binding = westBinding
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
-    expect(chat.draft).toBe('')
+    await vi.waitFor(() => expect(chat.draft).toBe('Next ferry?'))
     mocks.takeDraft.mockResolvedValueOnce(transferred)
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
-    await vi.waitFor(() => expect(chat.draft).toBe('Next ferry?'))
+    await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenCalledTimes(2))
+    expect(mocks.settleDraft).toHaveBeenLastCalledWith({ restored: true })
+    expect(chat.draft).toBe('Next ferry?')
     expect(send).toHaveBeenCalledOnce()
     await chat.send()
     expect(send).toHaveBeenCalledTimes(2)
     expect(send.mock.calls[1][0]).toEqual({ ...original, agentHandle: 'second-west' })
+  })
+
+  it('waits for an active send to finish before moving the draft to the next editor', async () => {
+    const { chat, send, partners } = await partnerWindow()
+    await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
+    const response = Promise.withResolvers<{ turnId: string }>()
+    send.mockImplementationOnce(() => response.promise)
+    chat.draft = 'Meet at the west pier'
+    const sending = chat.send()
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+    const collect = defineInvoke(mocks.context!, electronChatWindowCollectDraft)
+    const next = collect()
+    response.resolve({ turnId: 'accepted' })
+    await sending
+    await expect(next).resolves.toEqual({ partnerBinding: westBinding, conversationAnchorId: 'pier', text: '' })
+    expect(send).toHaveBeenCalledOnce()
   })
 
   it('checks a transferred request without sending it again', async () => {
@@ -179,9 +215,10 @@ describe('useChatDraftHandover', () => {
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     receipts.mockResolvedValueOnce([{ requestId: 'request' }])
     mocks.takeDraft.mockResolvedValueOnce({
-      partnerBinding: 'west',
+      partnerBinding: westBinding,
+      conversationAnchorId: 'pier',
       text: 'Next ferry?',
-      submission: { requestId: 'request', conversationAnchorId: 'pier' },
+      submission: { requestId: 'request' },
     })
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenCalledTimes(2))
@@ -197,9 +234,10 @@ describe('useChatDraftHandover', () => {
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     chat.draft = 'Different conversation'
     mocks.takeDraft.mockResolvedValueOnce({
-      partnerBinding: 'west',
+      partnerBinding: westBinding,
+      conversationAnchorId: 'other',
       text: 'Next ferry?',
-      submission: { requestId: 'request', conversationAnchorId: 'other' },
+      submission: { requestId: 'request' },
     })
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenCalledTimes(2))
@@ -214,9 +252,10 @@ describe('useChatDraftHandover', () => {
     const lookup = Promise.withResolvers<{ requestId: string }[]>()
     receipts.mockImplementationOnce(() => lookup.promise)
     mocks.takeDraft.mockResolvedValueOnce({
-      partnerBinding: 'west',
+      partnerBinding: westBinding,
+      conversationAnchorId: 'pier',
       text: 'Next ferry?',
-      submission: { requestId: 'request', conversationAnchorId: 'pier' },
+      submission: { requestId: 'request' },
     })
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(receipts).toHaveBeenCalledTimes(2))
@@ -293,8 +332,8 @@ describe('useChatDraftHandover', () => {
   it('releases the old send on a partner switch without letting its late reply unlock a new send', async () => {
     let anchor = 'west-pier'
     const { partners, chat, send } = await partnerWindow(async () => [
-      partnerReference('west', 'west-handle'),
-      partnerReference('east', 'east-handle'),
+      partnerReference(westBinding, 'west-handle'),
+      partnerReference(eastBinding, 'east-handle'),
     ], () => anchor)
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     const first = Promise.withResolvers<{ turnId: string }>()
@@ -304,7 +343,7 @@ describe('useChatDraftHandover', () => {
     const west = chat.send()
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
     anchor = 'east-pier'
-    partners.binding = 'east'
+    partners.binding = eastBinding
     expect(chat.sending).toBe(false)
     expect(chat.draft).toBe('')
 
@@ -349,8 +388,8 @@ describe('useChatDraftHandover', () => {
 
   it('drops late composition events after the partner or account changes', async () => {
     const { chat, partners, send } = await partnerWindow(async () => [
-      partnerReference('west', 'west-handle'),
-      partnerReference('east', 'east-handle'),
+      partnerReference(westBinding, 'west-handle'),
+      partnerReference(eastBinding, 'east-handle'),
     ])
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     const earlier = chat.inputEvents
@@ -358,7 +397,7 @@ describe('useChatDraftHandover', () => {
     earlier.onCompositionstart()
     expect(chat.canSend).toBe(false)
     expect(() => chat.collectDraft()).toThrow(/composing/)
-    partners.binding = 'east'
+    partners.binding = eastBinding
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     earlier.onCompositionend()
     earlier['onUpdate:modelValue']('Good night')
@@ -391,45 +430,28 @@ describe('useChatDraftHandover', () => {
     await expect(collectDraft()).resolves.toEqual(draft)
   })
 
-  it('carries a partner draft only to a window with the same partner selected', async () => {
-    const lifetime = new AbortController()
-    const scope = {
-      features: { localAgents: true, agentManagement: false },
-      signal: lifetime.signal,
-      client: {
-        agents: { listReferences: async () => [{ agentBinding: 'west', agentHandle: 'handle-west', displayName: 'West', avatarUrl: null }] },
-        conversation: { open: async () => { throw new Error('Conversation offline') } },
-      },
-    } as unknown as NimiAppScope
-    nimiSession.value = {} as NimiAppSession
-    nimiSnapshot.value = {
-      identity: { status: 'signed-in', user: null, signal: lifetime.signal, viewKey: 'owner' },
-      runtime: { status: 'connected', scope },
-    } as NimiAppSessionSnapshot
-    onTestFinished(() => {
-      lifetime.abort()
-      nimiSession.value = undefined
-      nimiSnapshot.value = undefined
-      localStorage.removeItem('airi/nimi/selected-partner')
-    })
-    const restoreCharacter = vi.fn(async () => true)
-    const pinia = await mountHandover({ snapshotDraft: async () => draft, restoreDraft: restoreCharacter })
-    const partners = useNimiPartnersStore(pinia)
-    partners.binding = 'west'
-    const chat = useNimiPartnerChatStore(pinia)
+  it('carries a partner draft only to the same partner and conversation', async () => {
+    const { partners, chat, restoreCharacter, lifetime } = await partnerWindow()
+    await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     chat.draft = 'Which pier?'
     const collect = defineInvoke(mocks.context!, electronChatWindowCollectDraft)
-    await expect(collect()).resolves.toEqual({ partnerBinding: 'west', text: 'Which pier?' })
-    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: 'east', text: 'Wrong partner' })
+    await expect(collect()).resolves.toEqual({ partnerBinding: westBinding, conversationAnchorId: 'pier', text: 'Which pier?' })
+    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: eastBinding, conversationAnchorId: 'pier', text: 'Wrong partner' })
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenLastCalledWith({ restored: false }))
     expect(chat.draft).toBe('Which pier?')
-    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: 'west', text: 'Meet at the west pier' })
+    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: westBinding, conversationAnchorId: 'station', text: 'Other chat' })
+    mocks.context!.emit(electronChatWindowDraftOffered, undefined)
+    await vi.waitFor(() => expect(mocks.settleDraft).toHaveBeenCalledTimes(3))
+    expect(mocks.settleDraft).toHaveBeenLastCalledWith({ restored: false })
+    expect(chat.draft).toBe('Which pier?')
+    mocks.takeDraft.mockResolvedValueOnce({ partnerBinding: westBinding, conversationAnchorId: 'pier', text: 'Meet at the west pier' })
     mocks.context!.emit(electronChatWindowDraftOffered, undefined)
     await vi.waitFor(() => expect(chat.draft).toBe('Meet at the west pier'))
     expect(restoreCharacter).not.toHaveBeenCalled()
     lifetime.abort()
-    await expect(collect()).resolves.toEqual({ partnerBinding: 'west', text: 'Meet at the west pier' })
+    chat.draft = 'Still at the pier'
+    await expect(collect()).resolves.toEqual({ partnerBinding: westBinding, conversationAnchorId: 'pier', text: 'Still at the pier' })
   })
 
   // A switch can move the chat to a window that is already open, such as the window of the saved mode while the

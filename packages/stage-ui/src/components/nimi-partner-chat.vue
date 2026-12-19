@@ -66,7 +66,15 @@ function enter(event: KeyboardEvent) {
         </p>
       </div>
     </div>
-    <p v-if="chat.previousChat" role="alert" class="text-sm">
+    <Alert v-if="chat.unsaved" tone="warning" live="polite">
+      {{ t('stage.nimi.draftUnsaved') }}
+      <template #actions>
+        <Button type="button" size="sm" color="amber" variant="primary" :loading="chat.restoring" @click="chat.retrySave()">
+          {{ t('stage.startup.retry') }}
+        </Button>
+      </template>
+    </Alert>
+    <p v-else-if="chat.previousChat" role="alert" class="text-sm">
       {{ t('stage.nimi.previousChat') }}
     </p>
     <Alert v-else-if="chat.needsChoice" tone="warning" live="polite" actions-placement="bottom">
@@ -99,6 +107,7 @@ function enter(event: KeyboardEvent) {
       <BasicTextarea
         :key="chat.writer"
         :model-value="chat.draft"
+        :aria-busy="chat.restoring"
         :readonly="chat.sending"
         :submit-on-enter="false"
         v-bind="chat.inputEvents"

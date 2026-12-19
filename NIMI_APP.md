@@ -14,6 +14,8 @@ Open More to see who is on stage. The speech switch controls AIRI on this device
 
 If AIRI already shows your partner, bring back the same window from Home. AIRI keeps the model and your mute setting.
 
+Partner chat uses the model you choose for your partners in Nimi Home. AIRI saves drafts and messages awaiting confirmation on this device for each partner conversation. Return to the same chat to continue writing, even after you restart AIRI. Other apps cannot see these drafts. AIRI checks delivery when you return and never resends messages automatically.
+
 A paired VRMA can include a smile or an open mouth. During speech, the voice controls the lips. AIRI keeps eye and brow movement when the model can separate it from the mouth. Otherwise a conflicting expression pauses until speech ends.
 
 In Home, choose AIRI for a VRM or animated GLB partner. Review the files before confirming. When the partner listens, AIRI plays a paired linear VRMA or the GLB’s embedded Listening motion. Click a layered GLB character to preview its motion locally. The GLB needs embedded textures and an animated mesh. If the GLB includes a working `jawOpen` shape, the mouth follows spoken replies. Without it, the artwork controls the mouth. Hiding the stage stops automatic speech.

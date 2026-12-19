@@ -495,6 +495,7 @@ nimi:
   partnersUnavailable: 在角色栏刷新列表，重新加载伙伴。
   refreshPartners: 刷新 Nimi 伙伴
   draftOffline: 草稿可以继续编辑。重新连接 Nimi Home 后即可发送。
+  draftUnsaved: 无法读取或保存草稿。请先重试，再发送或离开对话。
   configureChat: 选择聊天模型
   voicePreview:
     voice: 选择试听音色

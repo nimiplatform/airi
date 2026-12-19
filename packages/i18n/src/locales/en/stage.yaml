@@ -500,6 +500,7 @@ nimi:
   partnersUnavailable: Refresh the list in the character rail to see your partners.
   refreshPartners: Refresh Nimi partners
   draftOffline: You can keep writing here. Reconnect to Nimi Home to send.
+  draftUnsaved: AIRI could not open or save the draft. Retry before you send or leave this chat.
   configureChat: Choose a chat model
   voicePreview:
     voice: Choose a voice for the preview

@@ -40,8 +40,15 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
   const chat = useNimiPartnerChatStore()
 
   async function collect(): Promise<ChatDraftHandover | undefined> {
-    if (partners.partnerMode)
+    if (partners.partnerMode) {
+      // A late receipt in this window must not replace the next writer's draft.
+      const writer = chat.writer
+      const settled = () => !chat.sending && !chat.restoring && !chat.saving
+      await until(settled).toBe(true, { timeout: 5000 })
+      if (!settled() || writer !== chat.writer || chat.unsaved)
+        throw new Error('The chat window could not save the current draft.')
       return chat.collectDraft()
+    }
     return toValue(composer)?.snapshotDraft()
   }
 
@@ -50,14 +57,11 @@ export function useChatDraftHandover(composer: MaybeRefOrGetter<DraftComposer | 
       return !partners.partnerMode && (await toValue(composer)?.restoreDraft(draft) ?? false)
     if (!partners.partnerMode || partners.binding !== draft.partnerBinding)
       return false
-    // Wait for this window's reference. A receipt also needs its original conversation.
-    if (draft.text || draft.submission) {
-      const ready = () => partners.selected?.agentBinding === draft.partnerBinding
-        && (!draft.submission || partners.state?.status === 'ready')
-      await until(ready).toBe(true, { timeout: 5000 })
-      if (!ready() || !partners.partnerMode)
-        return false
-    }
+    const ready = () => partners.selected?.agentBinding === draft.partnerBinding
+      && partners.state?.status === 'ready' && !chat.restoring
+    await until(ready).toBe(true, { timeout: 5000 })
+    if (!ready() || !partners.partnerMode)
+      return false
     return chat.restoreDraft(draft, revision)
   }
 
