@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { nimiCanChooseModel, nimiChatModelReady, nimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
+import { nimiShell } from '@proj-airi/stage-ui/libs/nimi-session'
 import { Badge, DockButton } from '@proj-airi/ui'
 import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+import { useChatModelPrompt } from '../composables/use-chat-model-prompt'
 
 defineProps<{ iconClass: string }>()
 
 const { t } = useI18n()
 const mark = useTemplateRef<HTMLImageElement>('mark')
-const needsChatModel = computed(() => nimiCanChooseModel.value && !nimiChatModelReady.value)
+const needsChatModel = useChatModelPrompt()
 const label = computed(() => needsChatModel.value
   ? t('stage.nimi.centerNeedsChat')
   : t('stage.nimi.center'))
