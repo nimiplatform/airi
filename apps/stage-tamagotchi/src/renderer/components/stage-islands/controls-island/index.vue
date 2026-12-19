@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ControlsMenuAction } from '../../../../shared/eventa'
+import type { ControlsMenuAction, ControlsMenuSpeech } from '../../../../shared/eventa'
 
 import { defineInvoke } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
@@ -27,6 +27,7 @@ import IndicatorMicVolume from './indicator-mic-volume.vue'
 import {
   electronCenterMainWindow,
   electronControlsMenuOpen,
+  electronControlsMenuSpeech,
   electronMainWindowRefreshUnread,
   electronStartDraggingWindow,
   electronWindowSetAlwaysOnTop,
@@ -47,6 +48,7 @@ const props = withDefaults(defineProps<{
    */
   cursorAway?: boolean
   stageCovered?: boolean
+  readAloud?: ControlsMenuSpeech['readAloud']
 }>(), {
   cursorAway: false,
   stageCovered: false,
@@ -96,11 +98,18 @@ async function openAppMenu() {
   const { x, y, width, height } = button.getBoundingClientRect()
   const binding = partners.partnerMode ? partners.binding : undefined
   const scope = partners.scope
+  const menuId = binding && props.readAloud ? crypto.randomUUID() : undefined
   // A selection can change and return before the other window answers.
   let stale = false
   const stop = watch([() => partners.binding, () => partners.scope, () => cards.activeCardId], () => {
     stale = true
+    if (menuId)
+      context.value.emit(electronControlsMenuSpeech, { menuId, readAloud: undefined })
   }, { flush: 'sync', once: true })
+  const stopSpeech = menuId && watch(() => props.readAloud, (readAloud) => {
+    if (!stale)
+      context.value.emit(electronControlsMenuSpeech, { menuId, readAloud })
+  }, { flush: 'sync' })
   menuOpen.value = true
   // The request answers when the menu closes, with the item that this window carries out.
   let action: ControlsMenuAction | undefined
@@ -111,6 +120,7 @@ async function openAppMenu() {
       align: isTop.value ? 'start' : 'end',
       signingIn: accountSignIn?.signingIn.value ?? false,
       partnerName: binding ? partners.selected?.displayName || '' : null,
+      ...(menuId && { speech: { menuId, readAloud: props.readAloud } }),
     })
   }
   catch (error) {
@@ -118,6 +128,7 @@ async function openAppMenu() {
   }
   finally {
     stop()
+    stopSpeech?.()
     menuOpen.value = false
   }
 

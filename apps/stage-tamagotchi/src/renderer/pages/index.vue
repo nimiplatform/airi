@@ -780,6 +780,7 @@ const cursorPosition = computed(() => ({
           <ControlsIslandRoot :frozen="controlsIslandInteractionActive">
             <ControlsIsland
               ref="controlsIslandRef"
+              :read-aloud="partnerStage?.readAloud"
               :cursor-away="cursorAwayFromWindow"
               :stage-covered="isLoading || fullscreenActive"
               :[stageOpaqueAttribute]="true"

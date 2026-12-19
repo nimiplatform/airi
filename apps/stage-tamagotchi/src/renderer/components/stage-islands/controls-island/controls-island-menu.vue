@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ControlsMenuAction } from '../../../../shared/eventa'
+import type { ControlsMenuAction, ControlsMenuSpeech } from '../../../../shared/eventa'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useStopSpeakingButton } from '@proj-airi/stage-layouts/composables/useStopSpeakingButton'
@@ -35,6 +35,7 @@ const props = defineProps<{
   /** The main window started a sign-in that has not ended. */
   signingIn: boolean
   partnerName: string | null
+  readAloud?: ControlsMenuSpeech['readAloud']
 }>()
 
 const emit = defineEmits<{
@@ -124,6 +125,15 @@ const characterVoice = computed({
     if (open.value && on === speechMuted.value)
       toggleSpeechMuted()
   },
+})
+
+const speechHint = computed(() => {
+  if (props.partnerName === null)
+    return
+  if (props.readAloud === 'quiet')
+    return t('tamagotchi.stage.controls-island.partner-quiet')
+  if (props.readAloud === 'off')
+    return t('tamagotchi.stage.controls-island.partner-read-aloud-off')
 })
 
 // Window
@@ -310,6 +320,9 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     </DropdownMenuSub>
     <MenuSwitchItem v-model="characterVoice" data-testid="controls-island-character-voice">
       {{ props.partnerName === null ? t('tamagotchi.stage.controls-island.character-voice') : t('tamagotchi.stage.controls-island.stage-voice') }}
+      <span v-if="speechHint" :class="['mt-1 block text-xs leading-snug opacity-80']">
+        {{ speechHint }}
+      </span>
     </MenuSwitchItem>
     <MenuItem v-if="props.partnerName === null" data-testid="controls-island-hearing-controls" @select="emit('action', 'open-hearing')">
       {{ t('tamagotchi.stage.controls-island.microphone-settings') }}

@@ -1,6 +1,6 @@
 import type { WatchSource } from 'vue'
 
-import type { ControlsMenuAction, ControlsMenuRequest } from '../../shared/eventa'
+import type { ControlsMenuAction, ControlsMenuRequest, ControlsMenuSpeech } from '../../shared/eventa'
 
 import { NIMI_PARTNER_BINDING_KEY } from '@proj-airi/stage-ui/stores/nimi-partners'
 import { useEventListener } from '@vueuse/core'
@@ -23,6 +23,13 @@ export function useControlsMenu(activeCard: WatchSource<string>, reportClosed: (
       action = next
   }
 
+  function updateSpeech(speech: ControlsMenuSpeech) {
+    // A late update cannot reopen the menu or change a later visit with the same display name.
+    const current = request.value
+    if (open.value && current?.speech?.menuId === speech.menuId)
+      request.value = { ...current, speech }
+  }
+
   function invalidate() {
     action = undefined
     open.value = false
@@ -42,5 +49,5 @@ export function useControlsMenu(activeCard: WatchSource<string>, reportClosed: (
     reportClosed(action)
   }
 
-  return { open, request, show, chooseAction, finishMenu }
+  return { open, request, show, updateSpeech, chooseAction, finishMenu }
 }

@@ -94,6 +94,7 @@ export function useNimiPartnerStage(desktop?: DesktopStage) {
         model: model.value,
         listening: display?.listening.value,
         voice: display?.voice.value,
+        readAloud: display?.readAloud.value,
         error: error.value,
         referencesFailed: !selected.value && state.value?.status === 'failed',
         offline: !scope.value,

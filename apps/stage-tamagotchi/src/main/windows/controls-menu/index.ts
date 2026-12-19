@@ -1,4 +1,4 @@
-import type { ControlsMenuAction, ControlsMenuRequest } from '../../../shared/eventa'
+import type { ControlsMenuAction, ControlsMenuRequest, ControlsMenuSpeech } from '../../../shared/eventa'
 import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 import type { NoticeWindowManager } from '../notice'
@@ -11,7 +11,7 @@ import { isMacOS } from 'std-env'
 
 import icon from '../../../../resources/icon.png?asset'
 
-import { electronControlsMenuShow } from '../../../shared/eventa'
+import { electronControlsMenuShow, electronControlsMenuSpeech } from '../../../shared/eventa'
 import { focusWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
 import { createWindowContext } from '../../libs/electron/window-context'
@@ -28,6 +28,7 @@ export interface ControlsMenuWindowManager {
    * Rejects when the window cannot show or closes while the menu shows.
    */
   open: (request: ControlsMenuRequest) => Promise<ControlsMenuAction | undefined>
+  updateSpeech: (speech: ControlsMenuSpeech) => void
   /** Loads the menu page without showing it. */
   prepare: () => Promise<void>
   /**
@@ -42,6 +43,7 @@ interface MenuPage {
   /** Resolves when the page can take requests. Rejects when the window closes first. */
   mounted: PromiseWithResolvers<void>
   show: (request: ControlsMenuRequest) => Promise<void>
+  updateSpeech: (speech: ControlsMenuSpeech) => void
 }
 
 /**
@@ -104,6 +106,7 @@ export function setupControlsMenuWindowManager(params: {
     const windowPage: MenuPage = {
       mounted: Promise.withResolvers<void>(),
       show: defineInvoke(context, electronControlsMenuShow),
+      updateSpeech: speech => context.emit(electronControlsMenuSpeech, speech),
     }
     // A window can close before any request waits for its page, and then nothing handles the rejection.
     windowPage.mounted.promise.catch(() => {})
@@ -208,6 +211,7 @@ export function setupControlsMenuWindowManager(params: {
 
   return {
     open,
+    updateSpeech: speech => page?.updateSpeech(speech),
     prepare: async () => {
       await menuWindow.getWindow()
     },

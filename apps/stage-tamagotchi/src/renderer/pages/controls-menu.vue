@@ -13,6 +13,7 @@ import {
   electronControlsMenuNotificationsRead,
   electronControlsMenuPageMounted,
   electronControlsMenuShow,
+  electronControlsMenuSpeech,
 } from '../../shared/eventa'
 import { useControlsMenu } from '../composables/use-controls-menu'
 
@@ -22,7 +23,11 @@ const reportMounted = useElectronEventaInvoke(electronControlsMenuPageMounted)
 const setIgnoreMouseEvents = useElectronEventaInvoke(electron.window.setIgnoreMouseEvents)
 
 const cards = useAiriCardStore()
-const { open, request, show, chooseAction, finishMenu } = useControlsMenu(() => cards.activeCardId, reportClosed)
+const { open, request, show, updateSpeech, chooseAction, finishMenu } = useControlsMenu(() => cards.activeCardId, reportClosed)
+onScopeDispose(getElectronEventaContext().on(electronControlsMenuSpeech, ({ body }) => {
+  if (body)
+    updateSpeech(body)
+}))
 
 // The main process shows the window after this resolves, so the first frame already holds the open menu.
 onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronControlsMenuShow, async (next) => {
@@ -60,6 +65,7 @@ const anchorStyle = computed(() => {
     :align="request.align"
     :signing-in="request.signingIn"
     :partner-name="request.partnerName"
+    :read-aloud="request.speech?.readAloud"
     @action="chooseAction"
     @notifications-read="reportNotificationsRead"
     @closed="finishMenu"

@@ -56,6 +56,8 @@ docs:
   'partner': Nimi partner
   'leave-partner': Choose a character to stop showing this partner in AIRI.
   'stage-voice': AIRI speech on this device
+  'partner-quiet': Quiet mode pauses automatic reading for this partner in all apps.
+  'partner-read-aloud-off': Automatic reading is off for this partner.
   'manage-characters': Manage characters…
   'character-voice': Character voice
   'microphone-settings': Microphone settings…

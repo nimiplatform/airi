@@ -29,6 +29,7 @@ import type {
   VrmUpdateFrameTracePayload,
 } from '@proj-airi/stage-ui-three/trace'
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { NimiPartnerStage } from '@proj-airi/stage-ui/composables/use-nimi-partner-stage'
 import type { PartnerChatDraft } from '@proj-airi/stage-ui/stores/nimi-partner-chat'
 import type { McpDispatchOutcome } from '@proj-airi/stage-ui/tools/mcp'
 import type { TraceFeedMessage } from '@proj-airi/trace-kit'
@@ -158,9 +159,16 @@ export interface ControlsMenuRequest {
   align: 'start' | 'end'
   /** The main window started a sign-in that has not ended. The sign-in row shows it and takes no selection. */
   signingIn: boolean
-  /** The menu receives the stage label alone. A null label keeps the AIRI character menu. */
+  /** A null label keeps the AIRI character menu. */
   partnerName: string | null
+  speech?: ControlsMenuSpeech
 }
+/** Only the current menu receives updates. Partner handles and display grants stay in the stage window. */
+export interface ControlsMenuSpeech {
+  menuId: string
+  readAloud: NimiPartnerStage['readAloud']
+}
+export const electronControlsMenuSpeech = defineEventa<ControlsMenuSpeech>('eventa:electron:windows:controls-menu:speech')
 /**
  * What the main window does after the menu closes. The menu window cannot do these itself.
  *

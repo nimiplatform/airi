@@ -56,6 +56,8 @@ docs:
   'partner': Nimi 伙伴
   'leave-partner': 选择角色后，AIRI 将停止显示这位伙伴。
   'stage-voice': 本机 AIRI 播报
+  'partner-quiet': 已开启「保持安静」，所有应用都暂停自动朗读。
+  'partner-read-aloud-off': 未开启「自动朗读新回复」
   'manage-characters': 管理角色…
   'character-voice': 角色声音
   'microphone-settings': 麦克风设置…

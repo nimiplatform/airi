@@ -23,6 +23,7 @@ import {
   electronChatButtonStateChanged,
   electronChatMagnetChanged,
   electronControlsMenuOpen,
+  electronControlsMenuSpeech,
   electronGetChatButtonState,
   electronMainPageMounted,
   electronMainWindowRecall,
@@ -106,7 +107,24 @@ export async function setupMainWindowElectronInvokes(params: {
   const stopChatMagnet = params.chatWindow.onMagnetChange(state => context.emit(electronChatMagnetChanged, state))
   onWindowClosed(params.window, stopChatMagnet)
   defineInvokeHandler(context, noticeWindowEventa.openWindow, payload => params.noticeWindow.open(payload))
-  defineInvokeHandler(context, electronControlsMenuOpen, request => params.controlsMenu.open(request))
+  defineInvokeHandler(context, electronControlsMenuOpen, async (request) => {
+    if (!request.speech)
+      return params.controlsMenu.open(request)
+    const menuId = request.speech.menuId
+    const stop = context.on(electronControlsMenuSpeech, ({ body }) => {
+      if (!body || body.menuId !== menuId)
+        return
+      // Keep the first frame current while the menu window loads. Later changes go to that window only.
+      request.speech = body
+      params.controlsMenu.updateSpeech(body)
+    })
+    try {
+      return await params.controlsMenu.open(request)
+    }
+    finally {
+      stop()
+    }
+  })
   const stopControlsMenuRead = params.controlsMenu.onNotificationsRead(() => context.emit(electronMainWindowRefreshUnread, undefined))
   onWindowClosed(params.window, stopControlsMenuRead)
 }

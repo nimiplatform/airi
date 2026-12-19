@@ -48,6 +48,77 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it.each(['different partner', 'revoked session', 'released display'])('shows the current read-aloud preference until a %s', async (reason) => {
+    const mounted = ref(false)
+    const muted = ref(true)
+    let active = false
+    let quiet = true
+    let autoplay = false
+    let released = false
+    const receive = vi.fn(async ({ action }) => {
+      if (released)
+        return { state: 'released', displayId: 'display-west' }
+      if (action === 'activate')
+        active = true
+      return {
+        state: active ? 'active' : 'prepare',
+        displayId: 'display-west',
+        revision: '3',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+        canPlay: false,
+        voiceId: '',
+        quiet,
+        autoplay,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    vi.useFakeTimers()
+    try {
+      const stage = effects.run(() => useNimiPartnerStage({
+        recall: async () => {},
+        visible: () => true,
+        mounted: () => mounted.value,
+        muted: () => muted.value,
+        report: vi.fn(),
+      }))!
+      await vi.advanceTimersByTimeAsync(0)
+      expect(stage.value?.readAloud).toBeUndefined()
+      mounted.value = true
+      expect(stage.value?.readAloud).toBe('quiet')
+      muted.value = false
+      quiet = false
+      await vi.advanceTimersByTimeAsync(500)
+      expect(stage.value?.readAloud).toBe('off')
+      autoplay = true
+      await vi.advanceTimersByTimeAsync(500)
+      expect(stage.value?.readAloud).toBe('on')
+      expect(stage.value?.voice).toBeUndefined()
+      quiet = true
+      await vi.advanceTimersByTimeAsync(500)
+      expect(stage.value?.readAloud).toBe('quiet')
+      if (reason === 'different partner') {
+        useNimiPartnersStore().binding = references[1].agentBinding
+      }
+      else if (reason === 'revoked session') {
+        session.abort()
+      }
+      else {
+        released = true
+        await vi.advanceTimersByTimeAsync(500)
+        expect(stage.value?.model).toBeUndefined()
+      }
+      expect(stage.value?.readAloud).toBeUndefined()
+    }
+    finally {
+      session.abort()
+      vi.useRealTimers()
+    }
+  })
+
   it.each(['released', 'unrelated', 'user picked a character', 'user reopened', 'already visible'])('restores a hidden stage only for the matching release (%s)', async (reason) => {
     const visible = ref(reason === 'already visible')
     const hide = vi.fn(async () => {
@@ -637,6 +708,7 @@ describe('nimi partner stage', () => {
     await vi.waitFor(() => expect(partners.state?.references).toHaveLength(2))
     partners.binding = 'binding-west'
     expect(stage.value?.partner?.displayName).toBe('west')
+    expect(stage.value?.readAloud).toBeUndefined()
     expect(partners.canManage).toBe(false)
     expect(snapshot).not.toHaveBeenCalled()
   })

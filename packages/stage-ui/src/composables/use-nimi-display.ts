@@ -6,7 +6,7 @@ import { extractNimiErrorFields } from '@nimiplatform/kit/core/sdk-contract'
 import { isLocalAppConversationAccessDenied } from '@nimiplatform/kit/features/chat/headless'
 import { prepareLayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 import { storeToRefs } from 'pinia'
-import { shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 
 import { useNimiPartnersStore } from '../stores/nimi-partners'
 
@@ -93,6 +93,19 @@ export function useNimiDisplay(desktop: DesktopStage) {
   const { scope, binding, state } = storeToRefs(partners)
   const model = shallowRef<PartnerModel>()
   const listening = shallowRef('')
+  // The menu describes the partner preference even when this window is muted or no reply has audio.
+  const preference = shallowRef<{ binding: string, display: Delivery }>()
+  const readAloud = computed(() => {
+    const current = preference.value
+    if (!current || binding.value !== current.binding || partners.selected?.agentHandle !== current.display.agentHandle || !desktop.mounted())
+      return
+    if (current.display.quiet)
+      return 'quiet'
+    if (current.display.autoplay === false)
+      return 'off'
+    if (current.display.autoplay)
+      return 'on'
+  })
   const voice = shallowRef<{ report: (error: unknown) => void, signal: AbortSignal, read: () => Promise<Uint8Array<ArrayBuffer>>, current: () => Promise<boolean> }>()
 
   watch(scope, (session, _, cleanup) => {
@@ -133,6 +146,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
       silence()
       appearance?.abort()
       active = undefined
+      preference.value = undefined
       listening.value = ''
       visibility = undefined
       reportingVisibility = false
@@ -266,6 +280,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
         active = next
         cleanup = 'mounted'
         mountedBinding = target.agentBinding
+        preference.value = { binding: mountedBinding, display: next }
         if (next.voiceId)
           consumed.add(next.voiceId)
         // VueUse pauses storage writes until the next tick after a change.
@@ -311,6 +326,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
       if (!audible() || !canPlay(display) || active?.voiceId !== display.voiceId)
         silence()
       active = display
+      preference.value = { binding: mountedBinding, display }
       const { voiceId, displayId, voiceTurnRef } = display
       if (!voiceId || consumed.has(voiceId))
         return
@@ -461,5 +477,5 @@ export function useNimiDisplay(desktop: DesktopStage) {
     void poll()
   }, { immediate: true, flush: 'sync' })
 
-  return { model, listening, voice }
+  return { model, listening, voice, readAloud }
 }
