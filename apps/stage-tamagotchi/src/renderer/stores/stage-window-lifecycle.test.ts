@@ -4,7 +4,7 @@ import { shouldSampleStageTransparency } from '../utils/stage-three-transparency
 import { createDefaultWindowLifecycleState, shouldPauseStageFromLifecycle } from './stage-window-lifecycle'
 
 describe('stage window lifecycle helpers', () => {
-  it('pauses only for hidden or minimized window lifecycle states', () => {
+  it('pauses when minimized or the device pauses, but keeps animating on a desktop switch', () => {
     expect(shouldPauseStageFromLifecycle({
       ...createDefaultWindowLifecycleState(),
       reason: 'show',
@@ -27,6 +27,12 @@ describe('stage window lifecycle helpers', () => {
       ...createDefaultWindowLifecycleState(),
       minimized: true,
       reason: 'minimize',
+    })).toBe(true)
+
+    expect(shouldPauseStageFromLifecycle({
+      ...createDefaultWindowLifecycleState(),
+      devicePaused: true,
+      reason: 'power',
     })).toBe(true)
   })
 

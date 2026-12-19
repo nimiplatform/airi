@@ -48,6 +48,80 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
 }
 
 describe('nimi partner stage', () => {
+  it.each(['read', 'activation', 'recall', 'reconnect', 'device lock', 'hidden recall'])('keeps the window hidden after a late %s until Home asks again', async (edge) => {
+    const recovering = edge === 'reconnect' || edge === 'hidden recall'
+    const visible = ref(!recovering && edge !== 'device lock')
+    const hideRevision = ref(0)
+    const pending = Promise.withResolvers<void>()
+    let active = recovering
+    let recall = false
+    const receive = vi.fn(async ({ action }) => {
+      const reveal = action === 'poll' && recall
+      if (action === 'activate')
+        active = true
+      if (action === 'hidden')
+        recall = false
+      if ((action === 'read' && (edge === 'read' || edge === 'device lock')) || (action === 'activate' && edge === 'activation') || reveal)
+        await pending.promise
+      return {
+        state: active ? 'active' : 'prepare',
+        displayId: 'original',
+        revision: '9',
+        agentHandle: 'handle-west',
+        conversationAnchorId: 'conversation',
+        format: 'vrm',
+        data: Uint8Array.of(1),
+        total: 1,
+        recall: reveal,
+      }
+    })
+    const session = connect(vi.fn(), vi.fn(), false, receive)
+    const show = vi.fn(async () => {
+      visible.value = true
+    })
+    const report = vi.fn()
+    vi.useFakeTimers()
+    try {
+      const stage = effects.run(() => useNimiPartnerStage({
+        hideRevision: () => hideRevision.value,
+        recall: show,
+        visible: () => visible.value,
+        mounted: () => true,
+        muted: () => false,
+        report,
+      }))!
+      await vi.advanceTimersByTimeAsync(0)
+      if (edge === 'recall' || edge === 'hidden recall') {
+        expect(show).toHaveBeenCalledTimes(recovering ? 0 : 1)
+        show.mockClear()
+        recall = true
+        await vi.advanceTimersByTimeAsync(500)
+      }
+      visible.value = false
+      if (edge !== 'reconnect')
+        hideRevision.value++
+      pending.resolve()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(show).not.toHaveBeenCalled()
+      expect(visible.value).toBe(false)
+      expect(stage.value?.model?.id).toBe('nimi-original-9')
+      expect(receive).toHaveBeenCalledWith({ action: 'hidden', displayId: 'original' })
+      recall = true
+      await vi.advanceTimersByTimeAsync(500)
+      expect(show).toHaveBeenCalledOnce()
+      expect(show).toHaveBeenCalledWith(hideRevision.value)
+      expect(visible.value).toBe(true)
+      expect(receive).toHaveBeenLastCalledWith({ action: 'visible', displayId: 'original' })
+      expect(receive.mock.calls.filter(([request]) => request.action === 'read')).toHaveLength(1)
+      expect(report).not.toHaveBeenCalled()
+    }
+    finally {
+      pending.resolve()
+      session.abort()
+      vi.useRealTimers()
+    }
+  })
+
   it.each(['different partner', 'revoked session', 'released display'])('shows the current read-aloud preference until a %s', async (reason) => {
     const mounted = ref(false)
     const muted = ref(true)
@@ -79,6 +153,7 @@ describe('nimi partner stage', () => {
     vi.useFakeTimers()
     try {
       const stage = effects.run(() => useNimiPartnerStage({
+        hideRevision: () => 0,
         recall: async () => {},
         visible: () => true,
         mounted: () => mounted.value,
@@ -146,6 +221,7 @@ describe('nimi partner stage', () => {
     const session = connect(vi.fn(), vi.fn(), false, receive)
     const report = vi.fn()
     effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall: async () => {
         if (!visible.value) {
           visible.value = true
@@ -212,6 +288,7 @@ describe('nimi partner stage', () => {
     const session = connect(vi.fn(), vi.fn(), false, receive)
     const report = vi.fn()
     const stage = effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall: async () => {
         if (recall)
           await restore()
@@ -300,6 +377,7 @@ describe('nimi partner stage', () => {
     const report = vi.fn()
     const recall = vi.fn(async () => {})
     const stage = effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall,
       visible: () => true,
       mounted: () => true,
@@ -343,6 +421,7 @@ describe('nimi partner stage', () => {
     const session = connect(vi.fn(), vi.fn(), false, receive)
     const report = vi.fn()
     const stage = effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall: vi.fn(async () => {}),
       visible: () => true,
       mounted: () => true,
@@ -388,6 +467,7 @@ describe('nimi partner stage', () => {
     const recall = vi.fn(async () => {})
     const report = vi.fn()
     const stage = effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall,
       visible: () => true,
       mounted: () => true,
@@ -437,6 +517,7 @@ describe('nimi partner stage', () => {
     const session = connect(vi.fn(), vi.fn(), false, receive)
     const report = vi.fn()
     effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall: vi.fn(async () => {}),
       visible: () => true,
       mounted: () => mounted.value,
@@ -516,6 +597,7 @@ describe('nimi partner stage', () => {
     vi.useFakeTimers()
     try {
       const stage = effects.run(() => useNimiPartnerStage({
+        hideRevision: () => 0,
         recall: async () => {},
         visible: () => visible.value,
         mounted: () => true,
@@ -588,6 +670,7 @@ describe('nimi partner stage', () => {
     vi.useFakeTimers()
     try {
       const stage = effects.run(() => useNimiPartnerStage({
+        hideRevision: () => 0,
         recall: async () => {},
         visible: () => true,
         mounted: () => true,
@@ -652,6 +735,7 @@ describe('nimi partner stage', () => {
     })
     const session = connect(vi.fn(), manualRead, false, receive)
     const stage = effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall,
       visible: () => visible.value,
       muted: () => false,
@@ -687,6 +771,7 @@ describe('nimi partner stage', () => {
     }))
     connect(vi.fn(), vi.fn(), false, receive)
     const stage = effects.run(() => useNimiPartnerStage({
+      hideRevision: () => 0,
       recall: vi.fn(async () => {}),
       visible: () => true,
       muted: () => true,

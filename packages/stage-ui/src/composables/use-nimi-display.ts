@@ -16,8 +16,10 @@ type Visibility = Extract<Parameters<Receiver['receive']>[0]['action'], 'visible
 
 /** Only the desktop stage owns the display. Secondary chat windows follow its partner binding. */
 export interface DesktopStage {
+  /** The native window advances this value on hide, minimize, screen lock or suspend. */
+  hideRevision: () => number
   /** Only a stage that the user hid can return an action to hide it again after release. */
-  recall: () => Promise<void | (() => Promise<void>)>
+  recall: (revision: number) => Promise<void | (() => Promise<void>)>
   visible: () => boolean
   mounted: () => boolean
   muted: () => boolean
@@ -187,9 +189,12 @@ export function useNimiDisplay(desktop: DesktopStage) {
         void confirmStop(displayId)
     }
 
-    async function recallStage() {
-      const restore = await desktop.recall()
-      if (restore && !signal.aborted && binding.value === mountedBinding)
+    async function recallStage(beforePoll: number) {
+      // A hide during the poll, material read or activation supersedes that request.
+      if (beforePoll !== desktop.hideRevision())
+        return
+      const restore = await desktop.recall(beforePoll)
+      if (restore && beforePoll === desktop.hideRevision() && !signal.aborted && binding.value === mountedBinding)
         restoreHidden = restore
     }
 
@@ -216,7 +221,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
       }
     }
 
-    async function prepare(request: Delivery) {
+    async function prepare(request: Delivery, beforePoll: number) {
       const { displayId } = request
       let cleanup: 'reject' | 'release' | 'mounted' = request.state === 'active' ? 'release' : 'reject'
       let layers: LayeredGltf | undefined
@@ -289,7 +294,9 @@ export function useNimiDisplay(desktop: DesktopStage) {
         if (old && old.displayId !== displayId)
           void confirmStop(old.displayId)
         signal.throwIfAborted()
-        await recallStage()
+        // Restoring the active grant after a reconnect keeps the window as the user left it.
+        if (request.state === 'prepare' || request.recall)
+          await recallStage(beforePoll)
         if ((motion || format === 'glb') && !signal.aborted)
           void observe(next).catch(report)
       }
@@ -405,10 +412,11 @@ export function useNimiDisplay(desktop: DesktopStage) {
       }
       try {
         const revision = playbackRevision
+        const beforePoll = desktop.hideRevision()
         const response = await receiver.receive({ action: 'poll', displayId: active?.displayId })
         signal.throwIfAborted()
         if (response.state === 'prepare' || (response.state === 'active' && !active)) {
-          await prepare(response)
+          await prepare(response, beforePoll)
         }
         else if (active && (response.state !== 'active' || response.displayId !== active.displayId || response.agentHandle !== active.agentHandle || binding.value !== mountedBinding)) {
           const hide = response.state === 'released' && response.displayId === active.displayId
@@ -423,13 +431,13 @@ export function useNimiDisplay(desktop: DesktopStage) {
           // A late poll can still carry the voice that Runtime just cleared.
           if (revision === playbackRevision)
             playback(response)
-          if (response.recall && desktop.mounted()) {
+          if (response.recall && desktop.mounted() && beforePoll === desktop.hideRevision()) {
             const current = () => !signal.aborted && binding.value === mountedBinding && partners.selected?.agentHandle === response.agentHandle
             if (!current())
               return
             const previous = visibility
             try {
-              await recallStage()
+              await recallStage(beforePoll)
             }
             catch (error) {
               if (current())
@@ -440,7 +448,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
               return
             // The visibility watcher can report a restored window before the
             // desktop call returns. A window that stayed visible still needs a receipt.
-            if (visibility === previous)
+            if (beforePoll === desktop.hideRevision() && visibility === previous)
               visibility = undefined
           }
         }
@@ -458,9 +466,13 @@ export function useNimiDisplay(desktop: DesktopStage) {
           timer = setTimeout(poll, 500)
       }
     }
-    const stopWatching = watch([desktop.visible, desktop.mounted, desktop.muted], ([visible]) => {
-      if (!visible)
+    const stopWatching = watch([desktop.visible, desktop.hideRevision, desktop.mounted, desktop.muted], ([visible, revision], [, previous]) => {
+      if (!visible) {
         restoreHidden = undefined
+        // A device lock can leave a hidden window unchanged. A fresh receipt cancels the pending recall in Runtime.
+        if (revision !== previous && visibility === 'hidden')
+          visibility = undefined
+      }
       void updateVisibility().catch(report)
     }, { flush: 'sync' })
     function stop() {

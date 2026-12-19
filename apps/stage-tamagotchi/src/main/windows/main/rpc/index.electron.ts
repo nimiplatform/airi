@@ -72,17 +72,15 @@ export async function setupMainWindowElectronInvokes(params: {
 
   const { context } = createWindowContext(params.window)
 
-  await setupBaseWindowElectronInvokes({ context, window: params.window, serverChannel: params.serverChannel, i18n: params.i18n, setAlwaysOnTop: params.setPinned })
+  const lifecycle = await setupBaseWindowElectronInvokes({ context, window: params.window, serverChannel: params.serverChannel, i18n: params.i18n, setAlwaysOnTop: params.setPinned })
   // The stage renderer owns the voice host, so it registers the Push to Talk hold shortcut and receives its key events.
   params.globalShortcut.registerWindow({ context, window: params.window })
   createWidgetsService({ context, widgetsManager: params.widgetsManager, window: params.window })
   createAutoUpdaterService({ context, window: params.window, service: params.autoUpdater })
-  defineInvokeHandler(context, electronMainWindowRecall, (_, options) => {
+  defineInvokeHandler(context, electronMainWindowRecall, (revision, options) => {
     if (params.window.webContents.id !== options?.raw.ipcMainEvent.sender.id)
-      return
-    if (params.window.isMinimized())
-      params.window.restore()
-    params.window.showInactive()
+      return false
+    return lifecycle.recall(revision)
   })
   defineInvokeHandler(context, electronMainPageMounted, () => params.autoUpdater.markMainPageMounted())
   createGodotStageService({ context, manager: params.godotStageManager, window: params.window })

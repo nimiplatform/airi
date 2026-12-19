@@ -1,19 +1,27 @@
 import { EventEmitter } from 'node:events'
 
+import { powerMonitor } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   electronGetWindowControlsState,
+  electronGetWindowLifecycleState,
   electronWindowCenterSystemControls,
   electronWindowControlsStateChanged,
+  electronWindowLifecycleChanged,
   electronWindowMinimize,
   electronWindowToggleMaximize,
 } from '../../../shared/eventa'
+import { createPowerMonitorService } from './powerMonitor'
 import { createWindowService } from './window'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<unknown, (payload: unknown, options: unknown) => unknown>(),
   platform: { isMacOS: false },
+}))
+
+vi.mock('electron', () => ({
+  powerMonitor: Object.assign(new EventEmitter(), { getSystemIdleState: () => 'active' }),
 }))
 
 // NOTICE:
@@ -55,6 +63,11 @@ const otherSender = { raw: { ipcMainEvent: { sender: { id: 8 } } } }
 
 class FakeWindow extends EventEmitter {
   readonly webContents = { id: 7 }
+  isVisible = () => true
+  isFocused = () => true
+  isMinimized = () => false
+  restore = vi.fn()
+  showInactive = vi.fn()
   maximized = false
   fullscreen = false
   minimize = vi.fn()
@@ -75,8 +88,8 @@ class FakeWindow extends EventEmitter {
 function setupService() {
   const window = new FakeWindow()
   const emit = vi.fn()
-  createWindowService({ context: { emit } as never, window: window as never })
-  return { emit, window }
+  const lifecycle = createWindowService({ context: { emit } as never, window: window as never })
+  return { emit, window, lifecycle }
 }
 
 function invoke(event: unknown, sender: unknown = ownSender, payload?: unknown) {
@@ -87,6 +100,52 @@ describe('window controls', () => {
   beforeEach(() => {
     mocks.handlers.clear()
     mocks.platform.isMacOS = false
+  })
+
+  it.each(['suspend', 'lock-screen'])('keeps the stage paused after %s until both resume and unlock', (first) => {
+    const { emit, window, lifecycle } = setupService()
+    createPowerMonitorService({
+      context: { emit } as never,
+      window: window as never,
+      setPaused: paused => lifecycle.setDevicePaused(paused),
+    })
+    try {
+      const second = first === 'suspend' ? 'lock-screen' : 'suspend'
+      const snapshot = () => invoke(electronGetWindowLifecycleState)
+      powerMonitor.emit(first)
+      expect(snapshot()).toMatchObject({ devicePaused: true })
+      expect(lifecycle.recall(1)).toBe(false)
+      powerMonitor.emit(second)
+      powerMonitor.emit(first === 'suspend' ? 'resume' : 'unlock-screen')
+      expect(snapshot()).toMatchObject({ devicePaused: true })
+      expect(lifecycle.recall(1)).toBe(false)
+      powerMonitor.emit(first === 'suspend' ? 'unlock-screen' : 'resume')
+      expect(snapshot()).toMatchObject({ devicePaused: false })
+      expect(lifecycle.recall(0)).toBe(false)
+      expect(window.showInactive).not.toHaveBeenCalled()
+      expect(lifecycle.recall(1)).toBe(true)
+      expect(window.showInactive).toHaveBeenCalledOnce()
+      const transitions = emit.mock.calls.filter(([event]) => event === electronWindowLifecycleChanged)
+      expect(transitions.map(([, state]) => state.devicePaused)).toEqual([true, false])
+    }
+    finally {
+      powerMonitor.removeAllListeners()
+    }
+  })
+
+  it.each(['hide', 'minimize'])('rejects a recall sent before a native %s, then accepts a new one', (event) => {
+    const { window, lifecycle } = setupService()
+    window.isVisible = () => false
+    window.isMinimized = () => event === 'minimize'
+    window.emit(event)
+    expect(lifecycle.recall(0)).toBe(false)
+    expect(window.restore).not.toHaveBeenCalled()
+    expect(window.showInactive).not.toHaveBeenCalled()
+    window.emit('blur')
+    expect(invoke(electronGetWindowLifecycleState)).toMatchObject({ hideRevision: 1 })
+    expect(lifecycle.recall(1)).toBe(true)
+    expect(window.restore).toHaveBeenCalledTimes(event === 'minimize' ? 1 : 0)
+    expect(window.showInactive).toHaveBeenCalledOnce()
   })
 
   it('reports the buttons that the window allows', () => {

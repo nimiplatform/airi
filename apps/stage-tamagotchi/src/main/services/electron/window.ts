@@ -34,9 +34,13 @@ export function createWindowService(params: {
   /** Owns the window's pin when the window decides more than the renderer asks, like the main window in fullscreen mode. */
   setAlwaysOnTop?: (flag: boolean) => void
 }) {
+  let devicePaused = false
+  let hideRevision = 0
   function getWindowLifecycleState(reason: ElectronWindowLifecycleState['reason']): ElectronWindowLifecycleState {
     return {
+      devicePaused,
       focused: params.window.isFocused(),
+      hideRevision,
       minimized: params.window.isMinimized(),
       reason,
       updatedAt: Date.now(),
@@ -45,6 +49,8 @@ export function createWindowService(params: {
   }
 
   function emitWindowLifecycle(reason: ElectronWindowLifecycleState['reason']) {
+    if (reason === 'hide' || reason === 'minimize' || (reason === 'power' && devicePaused))
+      hideRevision++
     params.context.emit(electronWindowLifecycleChanged, getWindowLifecycleState(reason))
   }
 
@@ -198,4 +204,22 @@ export function createWindowService(params: {
       y: Math.round(payload.centerY - TRAFFIC_LIGHTS_HALF_HEIGHT),
     })
   })
+
+  return {
+    setDevicePaused(paused: boolean) {
+      if (devicePaused === paused)
+        return
+      devicePaused = paused
+      emitWindowLifecycle('power')
+    },
+    recall(revision: number) {
+      // The renderer can still have the old state when the window handles a hide.
+      if (revision !== hideRevision || devicePaused)
+        return false
+      if (params.window.isMinimized())
+        params.window.restore()
+      params.window.showInactive()
+      return true
+    },
+  }
 }

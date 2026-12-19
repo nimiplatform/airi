@@ -9,7 +9,9 @@ import { electronGetWindowLifecycleState, electronWindowLifecycleChanged } from 
 
 export function createDefaultWindowLifecycleState(): ElectronWindowLifecycleState {
   return {
+    devicePaused: false,
     focused: true,
+    hideRevision: 0,
     minimized: false,
     reason: 'initial',
     updatedAt: 0,
@@ -20,8 +22,7 @@ export function createDefaultWindowLifecycleState(): ElectronWindowLifecycleStat
 export function shouldPauseStageFromLifecycle(state: ElectronWindowLifecycleState) {
   // When the app window is moved to another virtual desktop on Windows, it may be treated as not visible
   // by the platform even though we still need the stage to keep animating (for window capture usage).
-  // Only pause when minimized, and keep running for desktop-switch visibility changes.
-  return state.minimized
+  return state.minimized || state.devicePaused
 }
 
 export const useStageWindowLifecycleStore = defineStore('stageWindowLifecycle', () => {
@@ -49,7 +50,9 @@ export const useStageWindowLifecycleStore = defineStore('stageWindowLifecycle', 
 
     try {
       const getWindowLifecycleState = defineInvoke(context, electronGetWindowLifecycleState)
-      updateWindowLifecycle(await getWindowLifecycleState())
+      const snapshot = await getWindowLifecycleState()
+      if (windowLifecycle.value.reason === 'initial')
+        updateWindowLifecycle(snapshot)
     }
     catch (error) {
       console.warn('[StageWindowLifecycle] Failed to fetch initial window lifecycle state.', error)

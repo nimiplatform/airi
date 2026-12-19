@@ -84,17 +84,18 @@ watch(windowLifecycle, ({ reason, visible, minimized }) => {
     hidden = true
 }, { flush: 'sync' })
 const partnerStage = useNimiPartnerStage({
-  recall: async () => {
+  hideRevision: () => windowLifecycle.value.hideRevision,
+  recall: async (revision) => {
     const restore = hidden
-    await recallStage()
-    if (restore) {
+    const recalled = await recallStage(revision)
+    if (recalled && restore) {
       return async () => {
         if (!fullscreenActive.value)
           await dismissStage()
       }
     }
   },
-  visible: () => windowLifecycle.value.visible && !stagePaused.value,
+  visible: () => windowLifecycle.value.reason !== 'initial' && windowLifecycle.value.visible && !stagePaused.value,
   mounted: () => stageMounted.value,
   muted: () => speechOutput.speechMuted || !speechOutput.speechVolume,
   report: message => toast.error(message),

@@ -198,14 +198,15 @@ export async function setupBaseWindowElectronInvokes(params: {
   setAlwaysOnTop?: (flag: boolean) => void
 }) {
   createScreenService({ context: params.context, window: params.window })
-  createWindowService({ context: params.context, window: params.window, setAlwaysOnTop: params.setAlwaysOnTop })
+  const lifecycle = createWindowService({ context: params.context, window: params.window, setAlwaysOnTop: params.setAlwaysOnTop })
   createAppService({ context: params.context, window: params.window })
   createAppVersionService({ window: params.window })
-  createPowerMonitorService({ context: params.context, window: params.window })
+  createPowerMonitorService({ context: params.context, window: params.window, setPaused: lifecycle.setDevicePaused })
   createSystemPreferencesService({ context: params.context, window: params.window })
   WindowBackdropService.install(params.window)
 
   await createI18nService({ context: params.context, window: params.window, i18n: params.i18n })
 
   createServerChannelService({ serverChannel: params.serverChannel })
+  return lifecycle
 }

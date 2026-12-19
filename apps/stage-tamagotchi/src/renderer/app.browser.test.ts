@@ -183,7 +183,9 @@ async function renderStage(routePath: string, search: string) {
   defineInvokeHandler(bridge.main, electron.app.isWindows, () => false)
   defineInvokeHandler(bridge.main, artistrySyncConfig, () => {})
   const getWindowLifecycleState = vi.fn(() => ({
+    devicePaused: false,
     focused: true,
+    hideRevision: 0,
     minimized: false,
     reason: 'initial' as const,
     updatedAt: 0,
