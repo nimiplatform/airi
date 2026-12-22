@@ -5,7 +5,7 @@ import { defineStore, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { openPartnerDraft } from '../libs/nimi-partner-draft'
-import { nimiSnapshot } from '../libs/nimi-session'
+import { isRevokedNimiSnapshot, nimiRevoked, nimiSignedOut, nimiSnapshot } from '../libs/nimi-session'
 import { useNimiPartnersStore } from './nimi-partners'
 
 /** A partner draft can move between windows. Each window gets its own agent handle. */
@@ -72,7 +72,11 @@ export const useNimiPartnerChatStore = defineStore('nimi-partner-chat', () => {
     if (!applying)
       revision.value++
   }, { flush: 'sync' })
-  const identity = computed(() => nimiSnapshot.value?.identity.status === 'signed-in' ? nimiSnapshot.value.identity.viewKey : undefined)
+  const identity = computed(() => {
+    if (nimiRevoked.value || nimiSignedOut.value || isRevokedNimiSnapshot(nimiSnapshot.value))
+      return undefined
+    return nimiSnapshot.value?.identity.status === 'signed-in' ? nimiSnapshot.value.identity.viewKey : undefined
+  })
   watch([binding, identity], () => {
     detach()
     lastAnchor = undefined

@@ -1,4 +1,5 @@
 import type { NimiAppScope } from '@nimiplatform/app-shell'
+import type { NimiDisplayDelivery as Delivery, NimiDisplayReceive, NimiLocalAppEmbodimentClient } from '@nimiplatform/sdk/app'
 import type { LayeredGltf } from '@proj-airi/stage-ui-three/composables/layered-gltf'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -10,9 +11,12 @@ import { computed, shallowRef, watch } from 'vue'
 
 import { useNimiPartnersStore } from '../stores/nimi-partners'
 
-type Receiver = NimiAppScope['client']['embodiment']
-type Delivery = Awaited<ReturnType<Receiver['receive']>>
-type Visibility = Extract<Parameters<Receiver['receive']>[0]['action'], 'visible' | 'hidden' | 'muted'>
+type Receiver = Pick<NimiLocalAppEmbodimentClient, 'snapshot' | 'subscribe' | 'receive'>
+type Visibility = Extract<NimiDisplayReceive['action'], 'visible' | 'hidden' | 'muted'>
+
+function canReceiveDisplay(client: NimiAppScope['client']['embodiment']): client is Receiver {
+  return 'receive' in client && typeof client.receive === 'function'
+}
 
 /** Only the desktop stage owns the display. Secondary chat windows follow its partner binding. */
 export interface DesktopStage {
@@ -111,7 +115,7 @@ export function useNimiDisplay(desktop: DesktopStage) {
   const voice = shallowRef<{ report: (error: unknown) => void, signal: AbortSignal, read: () => Promise<Uint8Array<ArrayBuffer>>, current: () => Promise<boolean> }>()
 
   watch(scope, (session, _, cleanup) => {
-    if (!session || session.signal.aborted)
+    if (!session || session.signal.aborted || !canReceiveDisplay(session.client.embodiment))
       return
     const receiver = session.client.embodiment
     const conversation = session.client.conversation

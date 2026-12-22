@@ -6,6 +6,7 @@ import { effectScope, ref } from 'vue'
 
 import { nimiSession, nimiSnapshot } from '../libs/nimi-session'
 import { useNimiPartnersStore } from '../stores/nimi-partners'
+import { useSettingsStageModel } from '../stores/settings/stage-model'
 import { useNimiPartnerStage } from './use-nimi-partner-stage'
 
 const references = ['west', 'east'].map(name => ({
@@ -787,6 +788,25 @@ describe('nimi partner stage', () => {
     expect(localStorage.getItem('airi/nimi/selected-partner')).toBe('binding-east')
   })
 
+  it('keeps the selected partner when the client cannot receive desktop displays', async () => {
+    connect(vi.fn(), vi.fn(), false)
+    const partners = useNimiPartnersStore()
+    const desktop = {
+      hideRevision: () => 0,
+      recall: vi.fn(async () => {}),
+      visible: () => true,
+      mounted: () => true,
+      muted: () => false,
+      report: vi.fn(),
+    }
+    const stage = effects.run(() => useNimiPartnerStage(desktop))!
+    await vi.waitFor(() => expect(partners.state?.references).toHaveLength(2))
+    partners.binding = 'binding-west'
+    expect(stage.value?.partner?.displayName).toBe('west')
+    expect(desktop.recall).not.toHaveBeenCalled()
+    expect(desktop.report).not.toHaveBeenCalled()
+  })
+
   it('keeps chat available without loading restricted partner settings', async () => {
     const snapshot = vi.fn()
     connect(snapshot, vi.fn(), false)
@@ -837,5 +857,40 @@ describe('nimi partner stage', () => {
     expect(stage.value?.model).toBeUndefined()
     partners.binding = ''
     expect(stage.value).toBeUndefined()
+  })
+
+  it('preserves user default display model settings when no partner is selected and after leaving partner mode', async () => {
+    const stageModel = useSettingsStageModel()
+    stageModel.stageModelSelected = 'preset-live2d-1'
+    stageModel.setStageModelRenderer('live2d')
+
+    const readAsset = vi.fn().mockResolvedValue({
+      role: 'avatar',
+      contentFormat: 'vrm',
+      fileName: 'model.vrm',
+      content: Uint8Array.of(1, 2, 3),
+      sha256: 'digest',
+      mediaType: 'model/gltf-binary',
+    })
+    connect(vi.fn().mockResolvedValue({ profile: { contentFormat: 'vrm', avatarAssetRef: 'asset-west' } }), readAsset)
+    const partners = useNimiPartnersStore()
+    const stage = effects.run(useNimiPartnerStage)!
+    await vi.waitFor(() => expect(partners.state?.references).toHaveLength(2))
+
+    // Without a selected partner, user default display settings remain untouched.
+    expect(stage.value).toBeUndefined()
+    expect(stageModel.stageModelSelected).toBe('preset-live2d-1')
+    expect(stageModel.stageModelRenderer).toBe('live2d')
+
+    // Entering and leaving partner mode leaves AIRI's saved display selection intact.
+    partners.binding = 'binding-west'
+    await vi.waitFor(() => expect(stage.value?.model?.renderer).toBe('vrm'))
+    expect(stageModel.stageModelSelected).toBe('preset-live2d-1')
+    expect(stageModel.stageModelRenderer).toBe('live2d')
+
+    partners.binding = ''
+    expect(stage.value).toBeUndefined()
+    expect(stageModel.stageModelSelected).toBe('preset-live2d-1')
+    expect(stageModel.stageModelRenderer).toBe('live2d')
   })
 })

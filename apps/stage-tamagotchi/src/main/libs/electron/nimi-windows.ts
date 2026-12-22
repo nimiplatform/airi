@@ -39,7 +39,13 @@ export function isTrustedNimiRenderer(event: Electron.IpcMainInvokeEvent) {
   return trusted.has(event.sender) && event.senderFrame === event.sender.mainFrame
 }
 
+/** Unconditionally reloads every live trusted AIRI window on session invalidation. */
 export function resetNimiWindows() {
-  for (const contents of trusted)
+  for (const contents of trusted) {
+    if (contents.isDestroyed?.()) {
+      trusted.delete(contents)
+      continue
+    }
     contents.reload()
+  }
 }

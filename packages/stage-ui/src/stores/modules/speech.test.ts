@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
-import { bindNimiShell } from '../../libs/nimi-session'
+import { bindNimiShell, nimiChatModelReady, nimiSpeechModelReady } from '../../libs/nimi-session'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, pickOfficialSpeechVoice } from '../../libs/providers/providers/official'
 import { useAuthStore } from '../auth'
 import { useProviderConfigStore } from '../providers/config'
@@ -92,6 +92,52 @@ describe('speech store helpers', () => {
     expect(speech.configured).toBe(true)
     speech.enabled = false
     expect(speech.configured).toBe(false)
+  })
+
+  it('allows Nimi text chat to stay ready and silent when voice synthesis is not configured', async ({ onTestFinished }) => {
+    const slots: Record<string, { source: string, posture: string, modelName: string }> = {
+      main: { source: 'cloud', posture: 'cloud-configured', modelName: 'Chat Model' },
+      speech: { source: 'unset', posture: 'not-configured', modelName: '' },
+    }
+    const shell = Object.assign(new EventTarget() as NimiShellElement, {
+      session: {},
+      snapshot: {
+        identity: { status: 'signed-in', user: null, viewKey: 'text-only', signal: new AbortController().signal },
+        runtime: { status: 'connected', scope: { viewKey: 'text-only', signal: new AbortController().signal, features: { modelSettings: true } } },
+        busy: 'none',
+        issue: null,
+        pendingRevocation: false,
+        webView: null,
+      },
+      getSlotState: (id: string) => slots[id] ? { ...slots[id] } : null,
+    })
+    onTestFinished(bindNimiShell(shell))
+
+    const speech = useSpeechStore()
+    expect(nimiChatModelReady.value).toBe(true)
+    expect(nimiSpeechModelReady.value).toBe(false)
+    expect(speech.configured).toBe(false)
+
+    const output = speech.createOutput(
+      { sessionId: 'session-text-only', turnId: 'turn-1' },
+      { provider: 'speech-noop', model: '', voice_id: '' },
+      { playback: {} as never },
+      {} as AudioContext,
+    )
+    if (!('synthesize' in output))
+      throw new Error('Text-only conversation must not require a streaming TTS output.')
+
+    await expect(output.synthesize({
+      streamId: 'response',
+      intentId: 'intent',
+      segmentId: 'seg-1',
+      text: 'Hello without voice.',
+      sequence: 0,
+      priority: 1,
+      special: null,
+      reason: 'flush',
+      createdAt: 0,
+    }, new AbortController().signal)).resolves.toBeNull()
   })
 
   it('formats positive percentages with a plus sign', () => {

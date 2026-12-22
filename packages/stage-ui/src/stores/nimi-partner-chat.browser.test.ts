@@ -28,7 +28,7 @@ function bindConversation() {
   })
   const scope = {
     signal: lifetime.signal,
-    viewKey: 'test',
+    viewKey: 'connection-1',
     features: { localAgents: true, agentManagement: true, modelSettings: false },
     client: {
       storage: { readJson, writeJson },
@@ -71,20 +71,25 @@ function bindConversation() {
     },
   }
   const openCenter = vi.fn()
-  const unbind = bindNimiShell(Object.assign(new EventTarget() as NimiShellElement, {
+  const shell = Object.assign(new EventTarget() as NimiShellElement, {
     session: {},
     openCenter,
     snapshot: {
-      identity: { status: 'signed-in', viewKey: 'test', user: null, signal: lifetime.signal },
+      identity: { status: 'signed-in', viewKey: 'identity-1', user: null, signal: lifetime.signal },
       runtime: { status: 'connected', scope },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+      webView: null,
     },
-  }))
+  })
+  const unbind = bindNimiShell(shell)
   onTestFinished(() => {
     lifetime.abort()
     unbind()
     localStorage.removeItem(NIMI_PARTNER_BINDING_KEY)
   })
-  return { admitted, send, accepted, lifetime, openCenter, anchor, documents, readJson, writeJson }
+  return { admitted, send, accepted, lifetime, openCenter, anchor, documents, readJson, writeJson, shell }
 }
 
 async function openWindow() {
@@ -484,4 +489,85 @@ it('keeps reply prefixes, one draft and one pending send across chat views and r
   expect(chat.draft).toBe('Which pier?')
   partners.binding = ''
   expect(chat.draft).toBe('')
+})
+
+it('clears private partner draft on revocation and explicit sign-out while preserving it on transient disconnect', async () => {
+  const { shell } = bindConversation()
+  const initialScope = shell.snapshot.runtime.status === 'connected' ? shell.snapshot.runtime.scope : undefined
+  const { partners, chat } = await openWindow()
+  chat.draft = 'Private note'
+
+  // Transient disconnect on Desktop (webView === null, signed-in identity retained) preserves the draft.
+  const transientDisconnected = {
+    ...shell.snapshot,
+    runtime: { status: 'disconnected' as const },
+    webView: null,
+  }
+  Object.assign(shell, { snapshot: transientDisconnected })
+  shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+    detail: { scope: null, viewKey: null, retained: false, reason: 'transient-disconnect' },
+  }))
+  shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: transientDisconnected } }))
+  expect(partners.state).toBeUndefined()
+  expect(chat.draft).toBe('Private note')
+
+  // Reconnecting with a new scope.viewKey ('connection-2') under the same identity ('identity-1') preserves the draft.
+  const reconnectedScope = { ...initialScope!, signal: new AbortController().signal, viewKey: 'connection-2' }
+  const reconnected = {
+    ...shell.snapshot,
+    runtime: { status: 'connected' as const, scope: reconnectedScope },
+    webView: null,
+  }
+  Object.assign(shell, { snapshot: reconnected })
+  shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+    detail: { scope: reconnectedScope, viewKey: 'connection-2', retained: false, reason: 'connected' },
+  }))
+  shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: reconnected } }))
+  expect(chat.draft).toBe('Private note')
+
+  // Revocation (pendingRevocation or canonical reason code) clears private draft immediately.
+  const revoked = {
+    ...shell.snapshot,
+    pendingRevocation: true,
+    issue: { area: 'identity' as const, message: 'Revoked', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
+    webView: null,
+  }
+  Object.assign(shell, { snapshot: revoked })
+  shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+    detail: { scope: null, viewKey: null, retained: false, reason: 'revoked' },
+  }))
+  shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: revoked } }))
+  expect(chat.draft).toBe('')
+  expect(partners.state).toBeUndefined()
+
+  // Re-connect cleanly (new scope.viewKey 'connection-3'), type a private draft, then explicitly sign out -> clears draft!
+  const reconnectedScope2 = { ...initialScope!, signal: new AbortController().signal, viewKey: 'connection-3' }
+  const reconnected2 = {
+    identity: { status: 'signed-in' as const, viewKey: 'identity-2', user: null, signal: reconnectedScope2.signal },
+    runtime: { status: 'connected' as const, scope: reconnectedScope2 },
+    busy: 'none' as const,
+    issue: null,
+    pendingRevocation: false,
+    webView: null,
+  }
+  Object.assign(shell, { snapshot: reconnected2 })
+  shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+    detail: { scope: reconnectedScope2, viewKey: 'connection-3', retained: false, reason: 'connected' },
+  }))
+  shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: reconnected2 } }))
+  chat.draft = 'Draft before explicit sign-out'
+  expect(chat.draft).toBe('Draft before explicit sign-out')
+
+  const signedOut = {
+    identity: { status: 'signed-out' as const },
+    runtime: { status: 'disconnected' as const, reason: 'signed-out' as const },
+    busy: 'none' as const,
+    issue: null,
+    pendingRevocation: false,
+    webView: null,
+  }
+  Object.assign(shell, { snapshot: signedOut })
+  shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: signedOut } }))
+  expect(chat.draft).toBe('')
+  expect(partners.state).toBeUndefined()
 })
