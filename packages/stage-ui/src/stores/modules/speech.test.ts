@@ -56,9 +56,10 @@ describe('speech store helpers', () => {
 
   it('keeps text chat silent until the speech slot has a model', async ({ onTestFinished }) => {
     const slot = { source: 'unset', posture: 'not-configured', modelName: '' }
+    const scope = { viewKey: 'voice', signal: new AbortController().signal, features: { modelSettings: true } }
     const shell = Object.assign(new EventTarget() as NimiShellElement, {
       session: {},
-      snapshot: { runtime: { status: 'connected', scope: { signal: new AbortController().signal, features: { modelSettings: true } } } },
+      snapshot: { identity: { status: 'signed-in' }, revoked: false, view: { viewKey: scope.viewKey, scope }, runtime: { status: 'connected', scope } },
       getSlotState: (id: string) => id === 'speech' ? { ...slot } : null,
     })
     onTestFinished(bindNimiShell(shell))
@@ -99,15 +100,18 @@ describe('speech store helpers', () => {
       main: { source: 'cloud', posture: 'cloud-configured', modelName: 'Chat Model' },
       speech: { source: 'unset', posture: 'not-configured', modelName: '' },
     }
+    const scope = { viewKey: 'text-only', signal: new AbortController().signal, features: { modelSettings: true } }
     const shell = Object.assign(new EventTarget() as NimiShellElement, {
       session: {},
       snapshot: {
+        webView: null,
+        pendingRevocation: false,
         identity: { status: 'signed-in', user: null, viewKey: 'text-only', signal: new AbortController().signal },
-        runtime: { status: 'connected', scope: { viewKey: 'text-only', signal: new AbortController().signal, features: { modelSettings: true } } },
+        runtime: { status: 'connected', scope },
         busy: 'none',
         issue: null,
-        pendingRevocation: false,
-        webView: null,
+        revoked: false,
+        view: { viewKey: scope.viewKey, scope },
       },
       getSlotState: (id: string) => slots[id] ? { ...slots[id] } : null,
     })

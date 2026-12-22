@@ -130,6 +130,8 @@ async function partnerWindow(listReferences: ListPartners = async () => [partner
   nimiSnapshot.value = {
     identity: { status: 'signed-in', user: null, signal: lifetime.signal, viewKey: 'owner' },
     runtime: { status: 'connected', scope },
+    revoked: false,
+    view: { viewKey: scope.viewKey, scope },
   } as NimiAppSessionSnapshot
   onTestFinished(() => {
     lifetime.abort()
@@ -305,13 +307,15 @@ describe('useChatDraftHandover', () => {
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
 
     const snapshot = nimiSnapshot.value!
-    if (snapshot.runtime.status !== 'connected')
+    if (!snapshot.view?.scope)
       throw new Error('Expected a connected partner session')
     const next = new AbortController()
     onTestFinished(() => next.abort())
+    const scope = { ...snapshot.view.scope, signal: next.signal }
     nimiSnapshot.value = {
       ...snapshot,
-      runtime: { status: 'connected', scope: { ...snapshot.runtime.scope, signal: next.signal } },
+      runtime: { status: 'connected', scope },
+      view: { viewKey: scope.viewKey, scope },
     }
     await vi.waitFor(() => expect(partners.state?.status).toBe('ready'))
     expect(chat.sending).toBe(false)

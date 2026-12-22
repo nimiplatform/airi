@@ -75,12 +75,14 @@ function bindConversation() {
     session: {},
     openCenter,
     snapshot: {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1', user: null, signal: lifetime.signal },
       runtime: { status: 'connected', scope },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: { viewKey: scope.viewKey, scope },
     },
   })
   const unbind = bindNimiShell(shell)
@@ -493,15 +495,15 @@ it('keeps reply prefixes, one draft and one pending send across chat views and r
 
 it('clears private partner draft on revocation and explicit sign-out while preserving it on transient disconnect', async () => {
   const { shell } = bindConversation()
-  const initialScope = shell.snapshot.runtime.status === 'connected' ? shell.snapshot.runtime.scope : undefined
+  const initialScope = shell.snapshot.view?.scope
   const { partners, chat } = await openWindow()
   chat.draft = 'Private note'
 
-  // Transient disconnect on Desktop (webView === null, signed-in identity retained) preserves the draft.
+  // Transient disconnect on Desktop (view === null, signed-in identity retained) preserves the draft.
   const transientDisconnected = {
     ...shell.snapshot,
     runtime: { status: 'disconnected' as const },
-    webView: null,
+    view: null,
   }
   Object.assign(shell, { snapshot: transientDisconnected })
   shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -516,7 +518,7 @@ it('clears private partner draft on revocation and explicit sign-out while prese
   const reconnected = {
     ...shell.snapshot,
     runtime: { status: 'connected' as const, scope: reconnectedScope },
-    webView: null,
+    view: { viewKey: reconnectedScope.viewKey, scope: reconnectedScope },
   }
   Object.assign(shell, { snapshot: reconnected })
   shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -525,12 +527,12 @@ it('clears private partner draft on revocation and explicit sign-out while prese
   shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: reconnected } }))
   expect(chat.draft).toBe('Private note')
 
-  // Revocation (pendingRevocation or canonical reason code) clears private draft immediately.
+  // Revocation without a diagnostic issue clears private draft immediately.
   const revoked = {
     ...shell.snapshot,
-    pendingRevocation: true,
-    issue: { area: 'identity' as const, message: 'Revoked', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
-    webView: null,
+    revoked: true,
+    issue: null,
+    view: null,
   }
   Object.assign(shell, { snapshot: revoked })
   shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -543,12 +545,14 @@ it('clears private partner draft on revocation and explicit sign-out while prese
   // Re-connect cleanly (new scope.viewKey 'connection-3'), type a private draft, then explicitly sign out -> clears draft!
   const reconnectedScope2 = { ...initialScope!, signal: new AbortController().signal, viewKey: 'connection-3' }
   const reconnected2 = {
+    webView: null,
+    pendingRevocation: false,
     identity: { status: 'signed-in' as const, viewKey: 'identity-2', user: null, signal: reconnectedScope2.signal },
     runtime: { status: 'connected' as const, scope: reconnectedScope2 },
     busy: 'none' as const,
     issue: null,
-    pendingRevocation: false,
-    webView: null,
+    revoked: false,
+    view: { viewKey: reconnectedScope2.viewKey, scope: reconnectedScope2 },
   }
   Object.assign(shell, { snapshot: reconnected2 })
   shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -559,12 +563,14 @@ it('clears private partner draft on revocation and explicit sign-out while prese
   expect(chat.draft).toBe('Draft before explicit sign-out')
 
   const signedOut = {
+    webView: null,
+    pendingRevocation: false,
     identity: { status: 'signed-out' as const },
     runtime: { status: 'disconnected' as const, reason: 'signed-out' as const },
     busy: 'none' as const,
     issue: null,
-    pendingRevocation: false,
-    webView: null,
+    revoked: false,
+    view: null,
   }
   Object.assign(shell, { snapshot: signedOut })
   shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: signedOut } }))

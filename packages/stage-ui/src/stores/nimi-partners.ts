@@ -18,7 +18,7 @@ export const useNimiPartnersStore = defineStore('nimi-partners', () => {
       return undefined
     const active = nimiShell.value
       ? nimiScope.value
-      : (nimiSnapshot.value?.runtime.status === 'connected' ? nimiSnapshot.value.runtime.scope : null)
+      : nimiSnapshot.value?.view?.scope
     return active && !active.signal.aborted && active.features.localAgents ? active : undefined
   })
   const session = shallowRef<ReturnType<typeof createAppConversationEntrySession>>()

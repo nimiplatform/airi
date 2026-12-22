@@ -108,7 +108,7 @@ describe('controls Island Nimi Center', () => {
       })) } },
     }
     const shell = document.createElement('nimi-shell') as NimiShellElement
-    Object.assign(shell, { session: {}, snapshot: { runtime: { status: 'connected', scope } } })
+    Object.assign(shell, { session: {}, snapshot: { identity: { status: 'signed-in' }, runtime: { status: 'connected', scope }, revoked: false, view: { viewKey: 'connection-1', scope } } })
     onTestFinished(bindNimiShell(shell))
     const { screen, pinia } = mountControlsIsland()
     const partners = useNimiPartnersStore(pinia)
@@ -165,7 +165,7 @@ describe('controls Island Nimi Center', () => {
     const shell = document.createElement('nimi-shell') as NimiShellElement
     Object.assign(shell, {
       session: {},
-      snapshot: { identity: { status: 'signed-in' }, runtime: { status: 'connected', scope } },
+      snapshot: { identity: { status: 'signed-in' }, runtime: { status: 'connected', scope }, revoked: false, view: { viewKey: 'connection-1', scope } },
       getSlotState: (id: string) => id === 'main' ? { ...chat } : null,
       openCenter,
     })

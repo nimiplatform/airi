@@ -43,6 +43,8 @@ function connect(snapshot: ReturnType<typeof vi.fn>, readAsset: ReturnType<typeo
   } as unknown as NimiAppScope
   nimiSnapshot.value = {
     runtime: { status: 'connected', scope },
+    revoked: false,
+    view: { viewKey: scope.viewKey, scope },
     identity: { status: 'signed-in', viewKey: scope.viewKey, signal: scope.signal, user: null },
   } as NimiAppSessionSnapshot
   return lifetime

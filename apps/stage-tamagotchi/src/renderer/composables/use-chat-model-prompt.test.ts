@@ -29,7 +29,7 @@ it('asks for a model only when AIRI handles chat and can change its model', asyn
   }
   const shell = Object.assign(new EventTarget() as NimiShellElement, {
     session: {},
-    snapshot: { runtime: { status: 'connected', scope } },
+    snapshot: { identity: { status: 'signed-in' }, runtime: { status: 'connected', scope }, revoked: false, view: { viewKey: 'connection-1', scope } },
     getSlotState: (id: string) => id === 'main' ? { ...chat } : null,
   })
   const unbind = bindNimiShell(shell)

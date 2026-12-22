@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { errorMessageFrom } from '@moeru/std'
 import { BasicButton, Button, FieldInput } from '@proj-airi/ui'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { AIRI_AI_SLOTS, nimiCanChooseModel, nimiRevoked, nimiScope, nimiShell, nimiSnapshot, nimiSpeechModelReady, nimiSpeechSlot, requireNimiScope } from '../libs/nimi-session'
@@ -13,7 +13,6 @@ const text = ref(props.initialText || t('stage.nimi.voicePreview.greeting'))
 const recording = ref('')
 const pending = ref(false)
 const error = ref('')
-const connected = computed(() => nimiSnapshot.value?.runtime)
 let controller: AbortController | undefined
 
 function clearPreview() {
@@ -47,7 +46,7 @@ async function generatePreview() {
 }
 
 watch([
-  () => nimiShell.value ? nimiScope.value : (connected.value?.status === 'connected' ? connected.value.scope : undefined),
+  () => nimiShell.value ? nimiScope.value : nimiSnapshot.value?.view?.scope,
   nimiRevoked,
   nimiSpeechModelReady,
   () => nimiSpeechSlot.value?.modelName,

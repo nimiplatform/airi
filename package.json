@@ -57,9 +57,9 @@
     "pack": "nimi-app pack"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.28.0",
     "@nimiplatform/kit": "^0.27.0",
-    "@nimiplatform/sdk": "^0.27.0"
+    "@nimiplatform/sdk": "^0.27.1"
   },
   "devDependencies": {
     "@alint-js/cli": "catalog:",
@@ -69,7 +69,7 @@
     "@electron-toolkit/eslint-config-ts": "catalog:",
     "@iconify/utils": "catalog:",
     "@moeru/eslint-config": "catalog:",
-    "@nimiplatform/app-tools": "^0.18.0",
+    "@nimiplatform/app-tools": "^0.18.1",
     "@nimiplatform/nimi-coding": "^0.7.1",
     "@proj-airi/airi-icons": "workspace:*",
     "@proj-airi/unocss-preset-chromatic": "catalog:",
