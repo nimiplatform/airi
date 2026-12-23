@@ -146,11 +146,12 @@ describe('controls Island Nimi Center', () => {
     expect(cards.activeCardId).toBe('default')
 
     partners.binding = 'binding-East'
-    cards.cards.set('north', { ...cards.builtInCard, name: 'North' })
-    openMenu.mockResolvedValueOnce({ ...action, characterId: 'north' })
+    // A copy of the built-in card loads the Live2D archive before activation completes.
+    const northId = await cards.addCard({ name: 'North', version: '1.0.0' }, 'scratch')
+    openMenu.mockResolvedValueOnce({ ...action, characterId: northId })
     await more.click()
     await vi.waitFor(() => expect(partners.binding).toBe(''))
-    expect(cards.activeCardId).toBe('north')
+    expect(cards.activeCardId).toBe(northId)
     expect(partners.selected).toBeUndefined()
 
     openMenu.mockResolvedValueOnce(undefined)
