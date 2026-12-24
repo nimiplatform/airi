@@ -94,7 +94,7 @@ metadata:
   icon: apps/stage-tamagotchi/build/icon-512.png
   release_notes: RELEASE_NOTES.md
   homepage_url: https://github.com/nimiplatform/airi
-  support_url: https://github.com/nimiplatform/airi/issues
+  support_url: https://github.com/nimiplatform/nimi/issues
   storefront:
     schema_version: 2
     default_locale: en

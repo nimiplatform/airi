@@ -30,4 +30,4 @@ GLB 需要内嵌贴图和网格变形。若作品带有可用的 Idle 动作，�
 
 ## 帮助与许可
 
-AIRI 代码采用 MIT 许可。角色模型和配套素材可能有各自的使用条件。请使用已获授权的模型。遇到问题可访问[本版问题反馈](https://github.com/nimiplatform/airi/issues)，也可以了解[原版 AIRI](https://github.com/moeru-ai/airi)。
+AIRI 代码采用 MIT 许可。角色模型和配套素材可能有各自的使用条件。请使用已获授权的模型。遇到问题可访问[本版问题反馈](https://github.com/nimiplatform/nimi/issues)，也可以了解[原版 AIRI](https://github.com/moeru-ai/airi)。

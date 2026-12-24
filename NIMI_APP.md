@@ -32,4 +32,4 @@ The selected model processes the input you send. A cloud model can receive your 
 
 ## Help and credits
 
-AIRI code uses the MIT license. Imported models and bundled media can have separate license terms. Use models you have permission to use. For help with this edition, visit the [AIRI issue tracker](https://github.com/nimiplatform/airi/issues). Learn about the [original AIRI project](https://github.com/moeru-ai/airi).
+AIRI code uses the MIT license. Imported models and bundled media can have separate license terms. Use models you have permission to use. For help with this edition, visit the [AIRI issue tracker](https://github.com/nimiplatform/nimi/issues). Learn about the [original AIRI project](https://github.com/moeru-ai/airi).
