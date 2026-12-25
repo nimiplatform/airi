@@ -2,7 +2,7 @@ catalogMode: prefer
 minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
   # Use the published Nimi packages during their 72-hour minimum release-age window.
-  - '@nimiplatform/app-tools@0.18.1'
+  - '@nimiplatform/app-tools@0.18.4'
   - '@nimiplatform/sdk@0.27.1'
   - '@nimiplatform/app-shell@0.28.0'
   - '@nimiplatform/kit@0.27.0'
