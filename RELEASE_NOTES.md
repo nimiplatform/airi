@@ -1,5 +1,9 @@
 # AIRI for Nimi
 
+## 0.15.20
+
+- Publish dual-platform macOS and Windows desktop release via dedicated Apple Silicon build pipeline.
+
 ## 0.15.19
 
 ### Desktop partners
